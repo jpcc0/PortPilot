@@ -12,7 +12,11 @@ extension Device {
     }
 
     var signature: [String] {
-        (kinds.map(\.rawValue) + interfaces + (keyboard ? ["keyboard"] : [])).sorted()
+        var features = kinds.map(\.rawValue) + interfaces
+        if keyboard { features.append("keyboard") }
+        // BSD names can change across ports. An additional interface is meaningful.
+        if !networks.isEmpty { features.append("network count \(networks.count)") }
+        return features.sorted()
     }
 
     func prepared(key: SymmetricKey?) -> Device {
@@ -31,10 +35,16 @@ extension Device {
             return copy
         }
         value.ports = ports.filter { $0.hasPrefix("/dev/") && clean($0, limit: 256) == $0 }.sorted()
-        value.networks = networks.map { clean($0) }.sorted()
-        if let serial = serial, !serial.isEmpty, let key = key {
-            let mac = HMAC<SHA256>.authenticationCode(for: Data(serial.utf8), using: key)
-            value.digest = Data(mac).base64EncodedString()
+        value.networks = Set(networks.map { clean($0) }).sorted()
+        if let serial = serial {
+            value.digest = nil
+            let label = clean(serial).lowercased()
+            let placeholder = ["", "unknown", "n/a", "none"].contains(label)
+                || label.allSatisfy { $0 == "0" }
+            if !placeholder, serial.utf8.count <= 1024, let key = key {
+                let mac = HMAC<SHA256>.authenticationCode(for: Data(serial.utf8), using: key)
+                value.digest = Data(mac).base64EncodedString()
+            }
         }
         value.serial = nil
         return value
@@ -170,6 +180,14 @@ extension Journal {
             var actions: [Action] = []
             if !entry.connected || previous == nil { actions.append(.connected) }
             if let old = previous {
+                // A service can disappear and return during one settle interval.
+                // Both transitions are observed at reconciliation time. A gap clears
+                // tokens, so a launch or wake alone never manufactures this pair.
+                if old.connected, !old.device.token.isEmpty, !d.token.isEmpty, old.device.token != d.token {
+                    events.append(Event(id: eventID(old.device, .disconnected), utc: date, action: .disconnected,
+                                        recordID: id, device: old.device.archived, parent: old.parent))
+                    actions.append(.connected)
+                }
                 if old.device.signature != d.signature { actions.append(.interfaces_changed) }
                 if old.device.link != d.link { actions.append(.link) }
                 if old.device.path != d.path || old.parent != parent { actions.append(.moved) }
