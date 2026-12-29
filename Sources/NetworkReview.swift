@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum NetworkPage: String, CaseIterable {
-    case map = "Topology", services = "Services", changes = "Compare"
+    case map = "Topology", overview = "Interface", traffic = "Activity", services = "Services", providers = "Controllers", changes = "Compare"
 }
 
 final class NetworkReview: ObservableObject {
@@ -13,6 +13,9 @@ final class NetworkReview: ObservableObject {
     @Published private(set) var selection = ""
     @Published private(set) var inventory: PortMap?
     @Published var focus = ""
+    @Published var collapsedNodes = Set<String>()
+    @Published var logicalTopology = false
+    @Published var atlasExpanded = false
     @Published private(set) var neighbor: SwitchNotice?
     @Published private(set) var ads = [LocalAd]()
     @Published private(set) var adText = ""
@@ -24,8 +27,14 @@ final class NetworkReview: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var observed: Date?
     @Published private(set) var stale = false
+    private let watch = NetworkWatch()
+    private var refreshAgain = false
+    private var sampleSecond = 10
     private let browser = LocalAds()
-    private var baselineFile: URL?
+    private enum BaselineStorage { case temporary, file(URL), unreadable }
+    private var storage: BaselineStorage = .temporary
+    private var noticeRequest: UUID?
+    private var paused = false
     private var timer: Timer?
     private var session = UUID()
     private var generation = UUID()
@@ -33,15 +42,25 @@ final class NetworkReview: ObservableObject {
     private var desired: String?
     private var loadedURL: URL?
 
+    deinit {
+        timer?.invalidate()
+        watch.stop()
+        browser.stop()
+    }
+
     var selected: LinkState? { rows.first { $0.id == selection } }
     var baseline: NetworkSnapshot? { baselines.first { $0.id == baselineID } }
-    var clock: Date { sample ? DeskDemo.clock(changed ? 30 : 10) : Date() }
+    var clock: Date { sample ? DeskDemo.clock(sampleSecond) : Date() }
+    var canReload: Bool { loadedURL != nil }
     var mapOld: Bool { inventory?.isOld(at: clock) ?? false }
     var current: NetworkSnapshot? {
-        guard let link = selected, !stale else { return nil }
+        guard active, !paused, let link = selected, !stale else { return nil }
+        let map = inventory.flatMap { !$0.isOld(at: clock) && $0.matches(link) ? $0 : nil }
         return NetworkSnapshot(name: link.id, date: clock, link: link, neighbor: neighbor?.summary,
-                               attachment: mapOld ? nil : inventory?.attachment,
-                               services: comparable ? ads.map(\.id).sorted() : nil)
+                               attachment: map?.attachment,
+                               services: comparable ? ads.map(\.id).sorted() : nil,
+                               infrastructure: map,
+                               interfaces: rows.filter { !$0.addresses.isEmpty }.map(\.id).sorted())
     }
     var differences: [NetworkSnapshot.Change] {
         guard let baseline = baseline, let snapshot = current else { return [] }
@@ -55,26 +74,46 @@ final class NetworkReview: ObservableObject {
         page = .map
         issue = nil
         desired = preferred
-        if demo { example(false); return }
-        if persist {
-            do {
-                let file = try LocalStore.userStore().url.deletingLastPathComponent().appendingPathComponent("networks-v1.json")
-                if FileManager.default.fileExists(atPath: file.path) {
-                    baselines = try JSONDecoder().decode([NetworkSnapshot].self, from: Data(contentsOf: file))
-                }
-                baselineFile = file
-            } catch { issue = "Saved networks unavailable. Original preserved. New baselines are temporary." }
+        if demo {
+            sampleSecond = 10
+            simulate(.normal, initial: true)
+            return
         }
-        refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
-            if NSApp.isActive { self?.refresh() }
+        if persist {
+            let directory = try? LocalStore.userStore().url.deletingLastPathComponent()
+            restoreBaselines(at: directory?.appendingPathComponent("networks-v1.json"))
+        }
+        resume()
+    }
+
+    func restoreBaselines(at file: URL?) {
+        do {
+            guard let file = file else { throw CocoaError(.fileReadUnknown) }
+            let stored: [NetworkSnapshot]
+            do {
+                stored = try JSONDecoder().decode([NetworkSnapshot].self, from: Data(contentsOf: file))
+            } catch CocoaError.fileReadNoSuchFile {
+                stored = []
+            }
+            guard Set(stored.map(\.id)).count == stored.count else { throw CocoaError(.fileReadCorruptFile) }
+            baselines = stored
+            storage = .file(file)
+            baselineID = baselines.last?.id
+        } catch {
+            storage = .unreadable
+            issue = "Saved networks unavailable. Original preserved. New baselines are temporary."
         }
     }
+
     func leave() {
+        watch.stop()
+        pausedSample = nil
+        refreshAgain = false
         session = UUID()
         timer?.invalidate()
         timer = nil
         active = false
+        paused = false
         busy = false
         stale = false
         observed = nil
@@ -83,24 +122,57 @@ final class NetworkReview: ObservableObject {
         selection = ""
         baselines = []
         baselineID = nil
-        baselineFile = nil
+        storage = .temporary
+        atlasExpanded = false
     }
     func resetSources() {
         generation = UUID()
+        noticeRequest = nil
         inventory = nil
         neighbor = nil
         focus = ""
         loadedURL = nil
+        collapsedNodes = []
+        logicalTopology = false
         setBrowsing(false)
+    }
+    func pause() {
+        guard active, !sample, !paused else { return }
+        paused = true
+        session = UUID()
+        busy = false
+        refreshAgain = false
+        stale = true
+        resetSources()
+        watch.stop()
+        timer?.invalidate()
+        timer = nil
+    }
+    func resume() {
+        guard active, !sample else { return }
+        paused = false
+        if !watch.active { watch.start { [weak self] in self?.refresh() } }
+        if timer == nil {
+            timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+                if (NSApp?.isActive == true && NSApp?.mainWindow?.isVisible == true) || self?.watch.active == false { self?.refresh() }
+            }
+        }
+        refresh()
     }
     func select(_ name: String) {
         if selection != name {
             resetSources()
             selection = name
+            baselineID = baselines.last(where: { $0.link.id == name })?.id
         }
     }
+    static func sourceChanged(from old: LinkState, to new: LinkState, map: PortMap?) -> Bool {
+        old.anchor != new.anchor || map?.matches(new) == false
+    }
+
     func refresh() {
-        guard active, !busy, !sample else { return }
+        guard active, !sample, !paused else { return }
+        if busy { refreshAgain = true; return }
         let token = session
         busy = true
         DispatchQueue.global(qos: .utility).async { [weak self] in
@@ -108,6 +180,12 @@ final class NetworkReview: ObservableObject {
             DispatchQueue.main.async {
                 guard let self = self, self.session == token else { return }
                 self.busy = false
+                defer {
+                    if self.refreshAgain {
+                        self.refreshAgain = false
+                        self.refresh()
+                    }
+                }
                 guard let list = snapshot else {
                     self.stale = true
                     self.resetSources()
@@ -115,6 +193,7 @@ final class NetworkReview: ObservableObject {
                     return
                 }
                 self.stale = false
+                if self.issue?.hasPrefix("Could not refresh") == true { self.issue = nil }
                 let old = self.selected
                 self.rows = list
                 if let desired = self.desired, list.contains(where: { $0.id == desired }) {
@@ -124,54 +203,106 @@ final class NetworkReview: ObservableObject {
                 }
                 self.desired = nil
                 if let old = old, let new = self.selected,
-                   old.anchor != new.anchor || old.status != new.status {
+                   Self.sourceChanged(from: old, to: new, map: self.inventory) {
                     self.resetSources()
                     self.issue = "Connection changed. Reopen network sources for the current link."
                 }
                 self.observed = Date()
+                self.onLinks?(list)
+                self.publish()
             }
         }
     }
-    func example(_ change: Bool) {
-        guard sample else { return }
-        changed = change
-        rows = [SampleNetwork.link(change)]
+    func example(_ change: Bool) { simulate(change ? .suite : .normal) }
+    func simulate(_ choice: Scenario, initial: Bool = false) {
+        guard active, sample else { return }
+        pausedSample = nil
+        if !initial { sampleSecond = max(30, sampleSecond + 5) }
+        changed = choice != .normal
+        let all = choice == .suite
+        var link = SampleNetwork.link(false)
+        let other = SampleNetwork.link(true)
+        if all || choice == .dns { link.dns = other.dns }
+        if all || choice == .gateway { link.gateways = other.gateways }
+        if all || choice == .speed { link.media = other.media }
+        rows = [TelemetrySample.decorate(link)]
         selection = "en8"
-        inventory = SampleNetwork.map(change)
-        focus = "access"
+        var map = SampleNetwork.map(all || choice == .port)
+        map.observed = ISO8601DateFormatter().string(from: clock)
+        if let i = map.nodes.firstIndex(where: { $0.id == "gw" }) { map.nodes[i].ip = link.gateways.first }
+        if choice == .vlan { map.links[0].vlan = "30" }
+        if choice == .offline, let i = map.nodes.firstIndex(where: { $0.id == "ap" }) { map.nodes[i].availability = "Offline" }
+        inventory = map
+        focus = choice == .offline ? "ap" : "access"
         ads = [LocalAd(name: "Archive NAS", kind: "File sharing", ip: "192.0.2.100")]
-        if !change { ads.append(LocalAd(name: "Print station", kind: "Printer", ip: "192.0.2.50")) }
+        if !all && choice != .service { ads.append(LocalAd(name: "Print station", kind: "Printer", ip: "192.0.2.50")) }
         adText = "Simulated advertisements"
         comparable = true
         observed = clock
+        onLinks?(rows)
+        publish()
+    }
+
+    private var pausedSample: ([LinkState], [LocalAd])?
+    func dismissWorkspace() {
+        if sample && !rows.isEmpty {
+            pausedSample = (rows, ads)
+            rows = []
+            ads = []
+        }
+        if browsing { setBrowsing(false) }
+    }
+    func reopenSample() {
+        if sample, let saved = pausedSample {
+            rows = saved.0
+            ads = saved.1
+            pausedSample = nil
+        }
+    }
+    func assignManualSwitch(name: String, port: String) {
+        guard !sample, let local = selected, !stale,
+              let ip = local.addresses.first?.components(separatedBy: "/").first else { return }
+        let station = clean(name, limit: 64)
+        let jack = clean(port, limit: 24)
+        guard !station.isEmpty else { return }
+        var map = PortMap(version: 1, observed: ISO8601DateFormatter().string(from: clock), interface: local.id,
+                          nodes: [.init(id: "mac", name: "This Mac", role: "computer", ip: ip),
+                                  .init(id: "manual", name: station, role: "unmanaged")], links: [])
+        map.links.append(.init(a: "mac", portA: local.id, b: "manual", portB: jack.isEmpty ? "Unknown" : jack, evidence: "manual"))
+        if acceptController(map, anchor: local.anchor) { focus = "manual" }
     }
     func setBrowsing(_ on: Bool) {
         browser.stop()
-        browsing = on
+        browsing = on && active && !stale && !sample && selected != nil
         ads = []
         comparable = false
         adText = "Browsing is off"
-        guard on, active, !sample else { return }
+        guard browsing else { return }
         browser.start { [weak self] list, state, ready in
             self?.ads = list
             self?.adText = state
             self?.comparable = ready
+            if ready { self?.publish() }
         }
     }
     func readNotice() {
-        guard !sample, !stale, let name = selected?.id else { return }
-        let token = generation
+        guard active, !sample, !stale, noticeRequest == nil, let name = selected?.id else { return }
+        let token = UUID()
+        noticeRequest = token
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let value = LocalLinks.notice(for: name)
             DispatchQueue.main.async {
-                guard let self = self, token == self.generation else { return }
+                guard let self = self, token == self.noticeRequest else { return }
+                self.noticeRequest = nil
                 self.neighbor = value
+                self.publish()
                 if value == nil { self.issue = "No unambiguous LLDP report. This requires an existing local lldpd service, lldpcli and an advertising neighbor." }
             }
         }
     }
     func openReport(reload: Bool = false) {
-        guard !sample, !stale, selected != nil else { return }
+        guard active, !sample, !stale, selected != nil else { return }
+        let original = generation
         var report = loadedURL
         if !reload {
             let panel = NSOpenPanel()
@@ -181,7 +312,8 @@ final class NetworkReview: ObservableObject {
             guard panel.runModal() == .OK else { return }
             report = panel.url
         }
-        guard let url = report, url.isFileURL else { return }
+        guard generation == original, let url = report, url.isFileURL else { return }
+        generation = UUID()
         let token = generation
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let value: PortMap?
@@ -205,12 +337,44 @@ final class NetworkReview: ObservableObject {
                     return
                 }
                 self.inventory = map
+                self.logicalTopology = map.links.contains { $0.evidence == "logical" }
                 self.focus = map.entry
                 self.loadedURL = url
+                self.collapsedNodes = []
+                self.publish()
                 self.issue = nil
             }
         }
     }
+    @discardableResult
+    func acceptController(_ map: PortMap, anchor: String) -> Bool {
+        guard active, !sample, !stale, let local = selected, local.anchor == anchor, map.matches(local),
+              let data = try? JSONEncoder().encode(map), let valid = try? PortMap.decode(data) else { return false }
+        generation = UUID()
+        inventory = valid
+        logicalTopology = valid.links.contains { $0.evidence == "logical" }
+        focus = valid.entry
+        loadedURL = nil
+        collapsedNodes = []
+        issue = nil
+        publish()
+        return true
+    }
+
+    @discardableResult
+    func deleteAll() -> Bool {
+        guard store([]) else { return false }
+        baselineID = nil
+        if case .unreadable = storage {
+            issue = "The original network history could not be loaded or cleared. Its file was preserved."
+            return false
+        }
+        return true
+    }
+    var onLinks: (([LinkState]) -> Void)?
+    var onObservation: ((NetworkSnapshot) -> Void)?
+    func publish() { if let snapshot = current { onObservation?(snapshot) } }
+
     func approve(_ name: String) {
         guard var snapshot = current else { return }
         let title = clean(name, limit: 60)
@@ -224,7 +388,7 @@ final class NetworkReview: ObservableObject {
         if store(baselines.filter { $0.id != baselineID }) { baselineID = nil }
     }
     private func store(_ revised: [NetworkSnapshot]) -> Bool {
-        if let file = baselineFile, !sample {
+        if case .file(let file) = storage, !sample {
             do {
                 try JSONEncoder().encode(revised).write(to: file, options: .atomic)
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)

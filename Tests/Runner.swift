@@ -8,7 +8,11 @@ import Foundation
         try inventoryChecks()
         try testExports()
         try testNetwork()
-        if CommandLine.arguments.contains("--live-check") { try liveCheck() }
+        try testIncidents()
+        try testAtlas()
+        try testTelemetry()
+        try testProviders()
+        if CommandLine.arguments.contains("--live-check") { try liveCheck(); try testNetworkWatch(); try testLiveTelemetry() }
         print("PortPilot checks passed")
     }
 }

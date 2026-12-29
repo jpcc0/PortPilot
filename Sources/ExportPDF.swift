@@ -52,7 +52,7 @@ extension IncidentReport {
 }
 
 // Core Text keeps report generation independent of windows, the pasteboard and printers.
-private final class ReportPages {
+final class ReportPages {
     private let bytes = NSMutableData()
     private let context: CGContext
     private var y: CGFloat = 0

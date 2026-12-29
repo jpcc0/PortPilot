@@ -74,6 +74,7 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
             UNUserNotificationCenter.current().delegate = self
         }
         model.start(demonstration: capture || args.contains("--demo"), temporary: capture || measure || launchCheck)
+        if args.contains("--network") && !capture { model.openNetwork() }
         open()
         if capture {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -111,7 +112,13 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         let value = response.notification.request.content.userInfo["record"] as? String
         DispatchQueue.main.async {
-            self.model.navigate(value.flatMap(UUID.init(uuidString:)), to: .changes)
+            if let raw = response.notification.request.content.userInfo["incident"] as? String {
+                self.model.highlightedIncident = UUID(uuidString: raw)
+                self.model.go(.security)
+                self.open()
+            } else {
+                self.model.navigate(value.flatMap(UUID.init(uuidString:)), to: .changes)
+            }
             completionHandler()
         }
     }
@@ -149,6 +156,12 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
         open()
         return true
     }
+    @objc func chooseRoom(_ sender: NSMenuItem) {
+        if let name = sender.representedObject as? String, let place = Workspace(rawValue: name) {
+            model.go(place)
+            open()
+        }
+    }
     func makeMenu() {
         let bar = NSMenu()
         func section(_ name: String) -> NSMenu {
@@ -165,6 +178,13 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
         let edit = section("Edit")
         for (title, action, key) in [("Undo","undo:","z"), ("Cut","cut:","x"), ("Copy","copy:","c"), ("Paste","paste:","v"), ("Select All","selectAll:","a")] {
             edit.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
+        }
+        let spaces = section("Workspace")
+        for (index, place) in Workspace.allCases.enumerated() {
+            let item = spaces.addItem(withTitle: place.rawValue, action: #selector(chooseRoom(_:)), keyEquivalent: String(index + 1))
+            item.keyEquivalentModifierMask = [.command, .option]
+            item.representedObject = place.rawValue
+            item.target = self
         }
         let windows = section("Window")
         windows.addItem(withTitle: "Show PortPilot", action: #selector(open), keyEquivalent: "1").target = self

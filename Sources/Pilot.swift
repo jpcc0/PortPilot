@@ -10,19 +10,27 @@ enum Dialog: String, Identifiable {
 
 final class Pilot: ObservableObject {
     @Published var journal = Journal()
-    @Published private(set) var showingNetwork = false
+    @Published var room: Workspace = .devices
+    @Published var book = Casebook()
+    @Published var highlightedIncident: UUID?
+    @Published var highlightedProfile: UUID?
+    var showingNetwork: Bool { room == .network }
+    var bookStore: IncidentStore?
     let network = NetworkReview()
+
+    func go(_ workspace: Workspace) {
+        if workspace != .network && network.browsing { network.setBrowsing(false) }
+        if workspace != .devices { network.reopenSample() }
+        room = workspace
+    }
     func openNetwork() {
-        guard !showingNetwork else { return }
-        let preferred = selected?.device.networks.first ?? journal.live.compactMap { $0.device.networks.first }.first
-        network.enter(demo: demo, preferred: preferred, persist: !transient)
-        showingNetwork = true
+        go(.network)
+        if let name = selected?.device.networks.first, network.rows.contains(where: { $0.id == name }),
+           network.inventory == nil { network.select(name) }
     }
     func closeNetwork() {
-        if showingNetwork {
-            showingNetwork = false
-            network.leave()
-        }
+        go(.devices)
+        network.dismissWorkspace()
     }
     @Published var selection: UUID? { didSet {
         if oldValue != selection { chosen = nil; reveal = false; pane = .overview }
@@ -60,7 +68,7 @@ final class Pilot: ObservableObject {
     private var key: SymmetricKey?
     private var store: LocalStore?
     private var gate = ReviewGate()
-    private var transient = false
+    private(set) var transient = false
     private var lastDevices = [Device]()
     private var previousSelection: UUID?
     private var timer: Timer?
@@ -111,6 +119,8 @@ final class Pilot: ObservableObject {
             retention = prefs.integer(forKey: "retention")
             notify = prefs.bool(forKey: "notifications")
         }
+        network.onObservation = { [weak self] snapshot in self?.receive(snapshot) }
+        network.onLinks = { [weak self] rows in self?.receiveLinks(rows) }
         if demonstration { sample() } else { live() }
     }
     func settings() {
@@ -147,6 +157,12 @@ final class Pilot: ObservableObject {
             key = LocalStore.installKey()
             if key == nil { warning = "Keychain unavailable. Serial matching is off. Unlock your keychain and relaunch." }
         }
+        if let store = store {
+            let file = IncidentStore(url: store.url.deletingLastPathComponent().appendingPathComponent("incidents-v1.json"))
+            do { book = try file.read(); bookStore = file }
+            catch { warning = "Incident history could not be loaded. Original preserved. New observations are temporary." }
+        }
+        network.enter(demo: false, preferred: nil, persist: !transient)
         monitor = Inventory()
         monitor?.start { [weak self] result in
             guard let self = self else { return }
@@ -163,19 +179,20 @@ final class Pilot: ObservableObject {
         }
     }
     func stop() {
-        closeNetwork()
+        go(.devices)
+        network.leave()
         monitor?.stop()
         monitor = nil
         timer?.invalidate()
     }
     func gap(_ reason: String) {
         guard !demo else { return }
-        if showingNetwork { network.resetSources() }
+        if reason == "Mac went to sleep" { network.pause() }
         journal.gap(at: Date(), reason: reason)
         save()
     }
     func refresh() {
-        if showingNetwork { network.refresh() }
+        if !demo { network.resume() }
         if !demo { loading = true; monitor?.refresh() }
     }
     private func reconcile(_ devices: [Device]) {
@@ -200,6 +217,7 @@ final class Pilot: ObservableObject {
                 replugged = candidates.count == 1 ? candidates[0].id : nil
             }
         }
+        book.observeHardware(journal, at: time)
         let alerts = gate.alerts(journal)
         if !demo && !transient && notify {
             for id in alerts {
@@ -215,6 +233,10 @@ final class Pilot: ObservableObject {
     private func reset() {
         stop()
         store = nil
+        bookStore = nil
+        book = Casebook()
+        highlightedIncident = nil
+        highlightedProfile = nil
         key = nil
         lastDevices = []
         serials = [:]
@@ -239,6 +261,8 @@ final class Pilot: ObservableObject {
         step = 0
         DeskDemo.advance(&journal, to: 0)
         select(journal.live.first)
+        book.observeHardware(journal, at: time)
+        network.enter(demo: true, preferred: nil, persist: false)
         statusUpdate?()
     }
     var nextTitle: String {
@@ -283,6 +307,7 @@ final class Pilot: ObservableObject {
             do { try store?.write(journal) }
             catch { warning = "Could not save history. Check available space and folder permissions." }
         }
+        persistBook()
         statusUpdate?()
     }
     func toast(_ text: String) {
@@ -343,6 +368,13 @@ final class Pilot: ObservableObject {
         let label = clean(draft, limit: 60)
         if action == .clear {
             journal = Journal()
+            book = Casebook()
+            let clearedNetworks = network.deleteAll()
+            if !demo && !transient && (!clearedNetworks || bookStore == nil || store == nil) {
+                warning = "Some saved history was unreadable or could not be cleared. Check Application Support/PortPilot."
+            }
+            network.resetSources()
+            persistBook()
             selectedReset()
             if demo { sample() } else { reconcile(lastDevices) }
             return
@@ -371,7 +403,8 @@ final class Pilot: ObservableObject {
                 return
             }
             if demo && step == 0 && r.parent == nil { step = 10 }
-            journal.approve(r.id, name: label, at: demo ? DeskDemo.clock(step) : time)
+            journal.approve(r.id, name: label, at: demo ? max(time, DeskDemo.clock(step)) : time)
+            book.observeHardware(journal, at: time)
             chosen = nil
             pane = .overview
         case .alias:
@@ -381,6 +414,9 @@ final class Pilot: ObservableObject {
             reference = nil
         case .forget:
             journal.forget(r.id)
+            book.events.removeAll { $0.recordID == r.id }
+            for index in book.places.indices { book.places[index].records.removeAll { $0.id == r.id } }
+            book.activeHardware.removeAll()
             selection = nil
             if demo { journal.observe(DeskDemo.devices(step), at: time); select(journal.live.first) }
             else { reconcile(lastDevices) }

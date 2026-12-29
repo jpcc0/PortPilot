@@ -3,24 +3,15 @@ import SwiftUI
 struct NetworkWorkspace: View {
     @ObservedObject var app: Pilot
     @ObservedObject var state: NetworkReview
+    @StateObject private var controllerPreview = ProviderPreviewStore()
     @State private var naming = false
     @State private var removing = false
     @State private var draft = ""
     @State private var expected: NetworkSnapshot?
 
-    private var chain: [String] {
-        let records = app.journal.live
-        let matches = records.filter { $0.device.networks.contains(state.selection) }
-        guard matches.count == 1, let adapter = matches.first else { return [] }
-        var result = [adapter.name]
-        var visited: Set<UUID> = [adapter.id]
-        var parent = adapter.parent
-        while let id = parent, visited.insert(id).inserted, let record = app.journal.record(id) {
-            result.insert(record.name, at: 0)
-            parent = record.parent
-        }
-        return result
-    }
+    @State private var assigning = false
+    @State private var manualName = ""
+    @State private var manualPort = ""
     var body: some View {
         VStack(spacing: 0) {
             toolbar
@@ -33,45 +24,78 @@ struct NetworkWorkspace: View {
                 }.padding(10).background(amber.opacity(0.08))
             }
             HStack(spacing: 0) {
-                sidebar.frame(width: 208)
-                Divider()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if let selected = state.selected {
-                            if state.page == .map {
-                                overview(selected)
-                                if let map = state.inventory {
-                                    SwitchDetail(state: state, map: map)
-                                } else {
-                                    noMap
-                                }
-                            } else if state.page == .services { services }
-                            else { changes }
+                if !state.atlasExpanded {
+                    sidebar.frame(width: 188)
+                    Divider()
+                }
+                VStack(spacing: 0) {
+                    if let _ = state.selected {
+                        if state.page == .map {
+                            if !state.sample && !state.stale && state.inventory == nil && state.neighbor == nil {
+                                sourceGuide
+                                Divider()
+                            }
+                            AtlasView(app: app, network: state)
                         } else {
-                            Text(state.busy ? "Reading network configuration…" : "No link available")
-                                .font(.title2.bold())
-                            Text("Connect Ethernet or enable Wi-Fi and refresh.").foregroundColor(.secondary)
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 16) {
+                                    switch state.page {
+                                    case .overview:
+                                        InterfaceInspector(app: app, network: state)
+                                        if let ad = state.neighbor {
+                                            Divider()
+                                            Label("LLDP · " + ad.summary, systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
+                                            Text(ad.description).foregroundColor(.secondary)
+                                        }
+                                    case .traffic: TelemetryView(app: app, network: state)
+                                    case .services: services
+                                    case .providers: ProviderView(network: state, preview: controllerPreview)
+                                    case .changes: changes
+                                    case .map: EmptyView()
+                                    }
+                                }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
+                            }.id(state.page)
                         }
-                    }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
-                }.id(state.page).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        Spacer()
+                        Image(systemName: "network").font(.largeTitle).foregroundColor(.secondary)
+                        Text(state.busy ? "Reading network configuration…" : "No link available").font(.headline).padding(10)
+                        Text("Connect Ethernet or enable Wi-Fi and refresh.").foregroundColor(.secondary)
+                        Spacer()
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             Divider()
             footer
         }.background(panel).ignoresSafeArea()
+        .onChange(of: state.selected?.anchor) { _ in controllerPreview.clear() }
+        .onChange(of: state.selected?.status) { _ in controllerPreview.clear() }
+        .onChange(of: state.sample) { _ in controllerPreview.clear() }
+        .onChange(of: state.stale) { if $0 { controllerPreview.clear() } }
+        .onDisappear { controllerPreview.clear() }
+        .alert("Identify an unmanaged switch", isPresented: $assigning) {
+            TextField("Switch label", text: $manualName)
+            TextField("Port, if known", text: $manualPort)
+            Button("Cancel", role: .cancel) {}
+            Button("Use manual map") {
+                state.assignManualSwitch(name: manualName, port: manualPort)
+                state.page = .map
+            }.disabled(clean(manualName).isEmpty)
+        } message: { Text("This replaces the displayed map with your own description. Manual edges stay separate from reported paths.") }
         .alert("Save network baseline", isPresented: $naming) {
             TextField("Desk network", text: $draft)
             Button("Cancel", role: .cancel) {}
             Button("Save") {
                 guard let before = expected, let now = state.current,
                       before.link == now.link, before.services == now.services,
-                      before.neighbor == now.neighbor, before.attachment == now.attachment else {
+                      before.neighbor == now.neighbor, before.attachment == now.attachment, before.infrastructure == now.infrastructure, before.interfaces == now.interfaces else {
                     state.issue = "Connection changed while saving. Review the current details first."
                     return
                 }
                 state.approve(draft)
             }
         } message: {
-            Text(state.sample ? "Simulated data stays in memory." : "The selected address, gateway, DNS, optional port evidence and observed service names will be saved locally in plain text.")
+            Text(state.sample ? "Simulated data stays in memory." : "The selected configuration, available infrastructure and advertised service names will be saved locally in plain text.")
         }
         .alert("Delete the selected network baseline?", isPresented: $removing) {
             Button("Cancel", role: .cancel) {}
@@ -80,32 +104,68 @@ struct NetworkWorkspace: View {
     }
     private var toolbar: some View {
         HStack(spacing: 12) {
-            Button { app.closeNetwork() } label: { Label("Devices", systemImage: "chevron.left") }
-                .buttonStyle(.plain).keyboardShortcut("3")
-            Divider().frame(height: 18)
-            Text("Network").font(.system(size: 15, weight: .semibold))
-            Spacer()
-            Picker("Section", selection: $state.page) {
-                ForEach(NetworkPage.allCases, id: \.rawValue) { p in Text(p.rawValue).tag(p) }
-            }.labelsHidden().pickerStyle(.segmented).frame(width: 278)
-            Spacer()
+            WorkspacePicker(app: app)
+            Button { state.atlasExpanded.toggle() } label: { Image(systemName: "sidebar.left") }.buttonStyle(.plain)
+                .accessibilityLabel("Toggle interface sidebar")
+            Spacer(minLength: 0)
+            ViewThatFits(in: .horizontal) {
+                Picker("Section", selection: $state.page) {
+                    ForEach(NetworkPage.allCases, id: \.rawValue) { p in Text(p.rawValue).tag(p) }
+                }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                Picker("Section", selection: $state.page) {
+                    ForEach(NetworkPage.allCases, id: \.rawValue) { p in Text(p.rawValue).tag(p) }
+                }.labelsHidden().fixedSize()
+            }
+            Spacer(minLength: 0)
+            if !state.sample {
+                Menu { sourceItems } label: { Image(systemName: "square.and.arrow.down") }
+                .accessibilityLabel("Network sources").help("Import a map or read a local LLDP report")
+                .menuStyle(.borderlessButton).fixedSize().disabled(state.stale || state.selected == nil)
+            }
             Button {
                 expected = state.current
                 draft = state.sample ? "Studio network" : ""
                 naming = true
-            } label: { Label("Save baseline", systemImage: "bookmark") }
+            } label: { Image(systemName: "bookmark") }.help("Save baseline (⌘S)").accessibilityLabel("Save network baseline")
                 .disabled(state.current == nil).keyboardShortcut("s")
         }.padding(.leading, 82).padding(.trailing, 18).frame(height: 52).background(surface)
     }
+    @ViewBuilder private var sourceItems: some View {
+        Text("Reports enter local history")
+        Button("Read controller inventory…") { state.page = .providers }
+        Button("Import switch map…") { state.openReport(); state.page = .map }
+        if state.canReload { Button("Reload map") { state.openReport(reload: true) } }
+        Button("Read local LLDP") { state.readNotice(); state.page = .map }
+        Button("Identify unmanaged switch…") { assigning = true }.disabled(state.selected?.addresses.isEmpty != false)
+        Divider()
+        Button("Close network sources") { state.resetSources(); controllerPreview.clear() }
+    }
+
+    private var sourceGuide: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "info.circle").foregroundColor(.secondary)
+            Text(state.logicalTopology ? "Routes describe where traffic goes. Switch ports need a separate source." :
+                    "Only local connections are known. Add a source to see the switch and its clients.")
+                .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if !state.logicalTopology && state.selected?.gateways.isEmpty == false {
+                Button("Show gateway") { state.logicalTopology = true; state.focus = "\u{1f}route/0" }.buttonStyle(.link)
+            }
+            Menu("Add source") { sourceItems }.fixedSize()
+        }.padding(.horizontal, 14).padding(.vertical, 9)
+    }
+
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("This Mac").font(.headline).padding(.horizontal, 8)
+            Button { app.closeNetwork() } label: { Label("Devices", systemImage: "chevron.left") }
+                .buttonStyle(.link).keyboardShortcut("3").padding(.horizontal, 8)
+            Text("Interfaces").font(.headline).padding(.horizontal, 8)
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(state.rows) { item in
                         Button { state.select(item.id) } label: {
                             HStack(spacing: 9) {
-                                Image(systemName: item.kind == "Wi-Fi" ? "wifi" : (item.kind == "Tunnel" ? "lock.shield" : "cable.connector"))
+                                Image(systemName: item.kind == "Wi-Fi" ? "wifi" : (item.kind == "VPN" ? "lock.shield" : item.kind == "Tunnel" ? "network" : "cable.connector"))
                                     .foregroundColor(item.id == state.selection ? Color.blue : .secondary)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(item.id + "  ·  " + item.kind).lineLimit(1).fontWeight(.medium)
@@ -136,7 +196,7 @@ struct NetworkWorkspace: View {
                                     Image(systemName: state.baselineID == entry.id ? "bookmark.fill" : "bookmark")
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(entry.name).lineLimit(1)
-                                        Text(entry.date.formatted(date: .abbreviated, time: .shortened))
+                                        Text(app.stamp(entry.date))
                                             .font(.caption).foregroundColor(.secondary)
                                     }
                                     Spacer(minLength: 0)
@@ -147,50 +207,6 @@ struct NetworkWorkspace: View {
                 }.frame(maxHeight: 152)
             }
         }.padding(11).background(surface)
-    }
-    private func value(_ label: String, _ content: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(label).foregroundColor(.secondary).frame(width: 112, alignment: .leading)
-            Text(content.isEmpty ? "Unavailable" : content).font(.system(.body, design: .monospaced))
-                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-    private func overview(_ link: LinkState) -> some View {
-        VStack(alignment: .leading, spacing: 11) {
-            HStack {
-                Text(link.kind + " · " + link.id).font(.title2.bold())
-                Spacer()
-                Text(link.status).fontWeight(.medium)
-                if !link.media.isEmpty { Text(link.media).monospacedDigit().foregroundColor(.blue) }
-            }
-            let route = ["This Mac"] + chain + [link.id]
-            Text(route.joined(separator: "   →   ")).foregroundColor(.secondary)
-            Divider()
-            value("IP / prefix", link.addresses.joined(separator: "   "))
-            value("Gateway", link.gateways.joined(separator: "   "))
-            value(link.dnsScope + " DNS", link.dns.joined(separator: "   "))
-            if let ad = state.neighbor {
-                value("LLDP report", ad.summary)
-                if !ad.description.isEmpty { Text(ad.description).foregroundColor(.secondary).font(.callout) }
-            }
-            if !state.sample {
-                HStack {
-                    Button("Read local LLDP") { state.readNotice() }
-                        .help("Read an existing lldpd neighbor report with lldpcli")
-                    Button("Open switch map…") { state.openReport() }
-                    if state.inventory != nil { Button("Reload map") { state.openReport(reload: true) } }
-                }
-            }
-        }
-    }
-    private var noMap: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Divider()
-            Label("Switch ports", systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
-            Text("Open an administrator-provided PortPilot map to see port assignments and upstream links. An IP address alone cannot place a device on a specific port.")
-                .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button("View advertised services") { state.page = .services }.buttonStyle(.link)
-        }
     }
     private var services: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -266,6 +282,7 @@ struct NetworkWorkspace: View {
             if state.sample {
                 Label("Simulated network", systemImage: "play.rectangle.fill").foregroundColor(.blue)
                 Spacer()
+                ScenarioMenu(app: app)
                 Button("Exit sample") { app.live() }
                 if state.baseline == nil {
                     Button("Save sample baseline") { state.approve("Studio network") }.buttonStyle(.borderedProminent)
@@ -275,80 +292,15 @@ struct NetworkWorkspace: View {
                 }
             } else {
                 Button { state.refresh() } label: { Image(systemName: "arrow.clockwise") }
-                    .help("Refresh Mac settings").keyboardShortcut("r").disabled(state.busy)
+                    .help("Refresh Mac settings").accessibilityLabel("Refresh Mac settings").keyboardShortcut("r").disabled(state.busy)
                 if let time = state.observed {
                     Text((state.stale ? "Last known · " : "Mac updated · ") + time.formatted(date: .omitted, time: .standard))
                         .foregroundColor(.secondary)
                 }
                 Spacer()
+                if state.inventory != nil { Button("Show map") { state.page = .map } }
                 Button("Try sample network") { app.sample(); app.openNetwork() }
             }
         }.padding(.horizontal, 16).frame(height: 43).background(surface)
-    }
-}
-
-private struct SwitchDetail: View {
-    @ObservedObject var state: NetworkReview
-    let map: PortMap
-    private func glyph(_ role: String) -> String {
-        switch role {
-        case "router": return "wifi.router"
-        case "switch": return "server.rack"
-        case "storage": return "externaldrive"
-        case "printer": return "printer"
-        case "computer": return "laptopcomputer"
-        default: return "network"
-        }
-    }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Divider()
-            HStack {
-                Text("Switch map").font(.title3.bold())
-                Spacer()
-                if state.mapOld { Text("Historical snapshot").foregroundColor(amber) }
-                Text(map.observed).font(.caption).foregroundColor(.secondary)
-            }
-            if let item = map.node(state.focus) {
-                HStack {
-                    Image(systemName: glyph(item.role)).foregroundColor(.blue)
-                    Picker("Device", selection: $state.focus) {
-                        ForEach(map.nodes) { node in Text(node.name).tag(node.id) }
-                    }.labelsHidden().frame(maxWidth: 205)
-                    Text([item.vendor, item.model, item.ip].compactMap { $0 }.joined(separator: " · "))
-                        .lineLimit(2).foregroundColor(.secondary).textSelection(.enabled)
-                    Spacer()
-                    Button("Home") { state.focus = map.entry }.disabled(state.focus == map.entry)
-                }
-                let route = map.path(to: item.id).compactMap { map.node($0)?.name }
-                Text(route.isEmpty ? "No reported path from this Mac" : route.joined(separator: "   →   "))
-                    .font(.callout).foregroundColor(.secondary)
-                let rows = map.links(at: item.id)
-                if rows.isEmpty { Text("No ports reported.").foregroundColor(.secondary) }
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, edge in
-                        if let id = edge.neighbor(of: item.id), let peer = map.node(id) {
-                            Divider()
-                            Button { state.focus = id } label: {
-                                HStack(spacing: 10) {
-                                    Text(edge.port(item.id)).font(.system(.body, design: .monospaced)).frame(width: 56, alignment: .leading)
-                                    Image(systemName: glyph(peer.role)).frame(width: 18).foregroundColor(.blue)
-                                    Text(peer.name).fontWeight(.medium).lineLimit(1)
-                                    Text("· " + edge.port(id)).foregroundColor(.secondary).lineLimit(1)
-                                    Spacer(minLength: 2)
-                                    Text(peer.ip ?? "—").monospacedDigit().lineLimit(1)
-                                    Text(edge.evidence == "lldp" ? "LLDP" : edge.evidence.capitalized)
-                                        .font(.caption.weight(.medium)).foregroundColor(edge.evidence == "inferred" ? amber : Color.secondary)
-                                        .frame(width: 68, alignment: .trailing)
-                                    Image(systemName: "chevron.right").foregroundColor(.secondary).font(.caption)
-                                }.padding(.vertical, 10).contentShape(Rectangle())
-                            }.buttonStyle(.plain).help("Open " + peer.name + " · port " + edge.port(id))
-                        }
-                    }
-                }
-                Text("Select a port to follow its link. The path uses only reported edges. The map is a snapshot, not a live reachability test.")
-                    .font(.caption).foregroundColor(.secondary)
-            }
-        }
     }
 }

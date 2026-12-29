@@ -11,10 +11,11 @@ struct PilotWindow: View {
     @ObservedObject var app: Pilot
     @FocusState var searching: Bool
     var body: some View {
-        if app.showingNetwork {
-            NetworkWorkspace(app: app, state: app.network)
-        } else {
-            hardware
+        switch app.room {
+        case .devices: hardware
+        case .network: NetworkWorkspace(app: app, state: app.network)
+        case .security, .timeline: IncidentRoom(app: app, network: app.network, security: app.room == .security).id(app.room)
+        case .places: PlaceRoom(app: app, network: app.network)
         }
     }
 
@@ -114,8 +115,9 @@ struct PilotWindow: View {
         HStack(spacing: 12) {
             if app.demo {
                 Label("Simulated data", systemImage: "play.rectangle.fill").fontWeight(.semibold).foregroundColor(.blue)
-                Text("Desk dock  ·  \(app.step == 0 ? "Ready" : app.step == 10 ? "Baseline saved" : app.step == 30 ? "Changes observed" : app.step == 42 ? "Serial disconnected" : "Serial reconnected")")
+                Text("Desk dock  ·  \(app.step == 0 ? "Ready" : app.step == 10 ? "Baseline saved" : app.step == 30 ? "Changes observed" : app.step == 42 ? "Serial disconnected" : app.step == 45 ? "Serial reconnected" : "Custom scenario")")
                 Spacer()
+                ScenarioMenu(app: app)
                 if app.step > 0 && app.step < 45 { Button("Restart") { app.sample() }.buttonStyle(.link) }
                 Button("Exit sample") { app.live() }
                 Button(app.nextTitle) { app.advance() }.buttonStyle(.borderedProminent)
@@ -138,8 +140,12 @@ struct PilotWindow: View {
                 Image(systemName: "cable.connector").font(.system(size: 38)).foregroundColor(.secondary)
                 Text(app.problem == nil ? "Connect an accessory" : "Inventory unavailable").font(.title2.bold())
                 Text(app.problem ?? "Plug in a dock, drive or adapter to see its functions and save your first connection.").foregroundColor(.secondary).multilineTextAlignment(.center)
-                Button("Refresh") { app.refresh() }
-                Button("Explore sample dock") { app.sample() }.buttonStyle(.link)
+                if app.demo {
+                    Button("Connect sample dock") { app.simulateHardware(.normal) }.buttonStyle(.borderedProminent)
+                } else {
+                    Button("Refresh") { app.refresh() }
+                    Button("Explore sample dock") { app.sample() }.buttonStyle(.link)
+                }
             }
         }.frame(maxWidth: 340).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -152,13 +158,24 @@ struct Sidebar: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 3) {
+                    if app.search.isEmpty {
+                        Text("Workspace").sectionHeading()
+                        ForEach([Workspace.network, .security, .places, .timeline]) { place in
+                            Button {
+                                if place == .network { app.openNetwork() } else { app.go(place) }
+                            } label: {
+                                HStack(spacing: 9) {
+                                    Image(systemName: place.symbol).frame(width: 18).foregroundColor(.blue)
+                                    Text(place == .network ? "Network topology" : place.rawValue)
+                                    Spacer()
+                                }.contentShape(Rectangle()).padding(.horizontal, 10).frame(height: 26)
+                            }.buttonStyle(.plain)
+                        }
+                        Divider().padding(.top, 7)
+                    }
                     Text(app.search.isEmpty ? "Connections" : "Search results").sectionHeading()
                     if app.search.isEmpty {
                         Label("This Mac", systemImage: "laptopcomputer").fontWeight(.medium).padding(.horizontal, 10).frame(height: 29)
-                        Button { app.openNetwork() } label: {
-                            Label("Network topology", systemImage: "network")
-                                .padding(.horizontal, 10).frame(height: 27)
-                        }.buttonStyle(.plain)
                         ForEach(Set(app.journal.live.map { $0.device.controller }).sorted(), id: \.self) { controller in
                             Button { toggle(&app.rootsClosed, controller) } label: {
                                 HStack {
