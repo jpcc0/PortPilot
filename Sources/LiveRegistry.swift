@@ -33,6 +33,8 @@ enum Registry {
         }
 
         let space = mountedSpace()
+        var media = [String: Set<UInt64>]()
+        var bindings = [UInt64: Set<UInt64>]()
         for type in services {
             try each(type) { service in
                 guard let key = ancestor(of: service, in: roots), var item = devices[key] else { return }
@@ -60,7 +62,11 @@ enum Registry {
                     }
                 case "IOMedia":
                     item.kinds.insert(.storage)
-                    if let volume = describe(service, session: session, space: space) {
+                    // Include even hidden partitions and unreadable siblings when
+                    // deciding whether a volume can be safely offered for eject.
+                    let id = token(service).flatMap(UInt64.init) ?? 0
+                    media[key, default: []].insert(id)
+                    if let volume = describe(service, session: session, space: space, bindings: &bindings) {
                         item.volumes.append(volume)
                         item.source = "IOKit + Disk Arbitration"
                     }
@@ -74,6 +80,7 @@ enum Registry {
             }
         }
 
+        let mountedNames = Dictionary(grouping: devices.values.flatMap(\.volumes).filter(\.mounted)) { $0.name.lowercased() }
         return devices.values.map { device in
             var item = device
             if item.kinds.isEmpty { item.kinds.insert(.other) }
@@ -81,6 +88,12 @@ enum Registry {
             item.networks = Set(item.networks).sorted()
             item.ports = Set(item.ports).sorted()
             item.volumes.sort { $0.name < $1.name }
+            for i in item.volumes.indices {
+                guard let id = item.volumes[i].mediaToken else { continue }
+                if bindings[id] != media[item.token] || mountedNames[item.volumes[i].name.lowercased()]?.count != 1 {
+                    item.volumes[i].mediaToken = nil
+                }
+            }
             var parent = item.parent
             while let id = parent, let upstream = devices[id] {
                 if upstream.internalDevice { item.internalDevice = true }
@@ -249,7 +262,8 @@ enum Registry {
         return values
     }
 
-    private static func describe(_ media: io_service_t, session: DASession, space: [String: Space]) -> Volume? {
+    private static func describe(_ media: io_service_t, session: DASession, space: [String: Space],
+                                 bindings: inout [UInt64: Set<UInt64>]) -> Volume? {
         guard let disk = DADiskCreateFromIOMedia(nil, session, media),
               let metadata = DADiskCopyDescription(disk) as? [String: Any] else { return nil }
         let name = metadata[kDADiskDescriptionVolumeNameKey as String] as? String
@@ -262,8 +276,13 @@ enum Registry {
         let stats = (metadata[kDADiskDescriptionMediaBSDNameKey as String] as? String).flatMap { space[$0] }
         let capacity = (metadata[kDADiskDescriptionMediaSizeKey as String] as? NSNumber)?.int64Value
         let removable = metadata[kDADiskDescriptionMediaRemovableKey as String] as? Bool == true
-        return Volume(name: clean(name ?? "Unnamed media"), filesystem: kind.map { clean($0) },
-                      mounted: mounted, capacity: stats?.total ?? capacity,
-                      free: mounted ? stats?.free : nil, removable: removable)
+        var volume = Volume(name: clean(name ?? "Unnamed media"), filesystem: kind.map { clean($0) },
+                            mounted: mounted, capacity: stats?.total ?? capacity,
+                            free: mounted ? stats?.free : nil, removable: removable)
+        if removable && mounted, let target = DiskBinding(disk, mounted: true) {
+            bindings[target.volumeID] = [target.volumeID, target.wholeID]
+            volume.mediaToken = target.volumeID
+        }
+        return volume
     }
 }

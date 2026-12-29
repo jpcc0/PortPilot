@@ -30,6 +30,8 @@ struct Volume: Codable, Equatable {
     var capacity: Int64?
     var free: Int64?
     var removable: Bool
+    var mediaToken: UInt64? = nil
+    private enum CodingKeys: String, CodingKey { case name, filesystem, mounted, capacity, free, removable }
 }
 
 struct Device: Codable, Equatable {

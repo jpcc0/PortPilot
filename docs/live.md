@@ -22,6 +22,14 @@ Live serials are bounded before display or matching. The matching digest uses th
 
 Internal devices are hidden by default when macOS supplies an internal-device marker. Functions with no matching accessory ancestor are omitted. A service that disappears and returns between settled scans can be recognized by a changed registry entry. In this case the disconnect and reconnect share the reconciliation time. The monitor cannot reconstruct connections that began and ended entirely between observations. Sleep, a previous process exit and an unavailable inventory create observation gaps.
 
+## Optional eject
+
+PortPilot offers eject only when macOS identifies a single mounted, removable volume on an external ejectable disk. It checks for a unique display name among mounted accessories and refuses ambiguous layouts, including additional partitions. Many SSDs, multi-volume drives and devices with incomplete metadata will require Finder. Eject is unavailable in the sample.
+
+After explicit confirmation, PortPilot collects a fresh inventory and checks the accessory, route, volume and live registry entry. The temporary media identifier is excluded from saved history. Disk Arbitration first receives a standard unmount request for that volume alone. A busy disk or a denied request stops the operation. Close open files and wait for transfers to finish before retrying. After a successful unmount, PortPilot verifies the volume and whole-disk identities and their unmounted state before requesting ejection. If that step fails, check Finder before unplugging. There is no forced unmount or automatic retry.
+
+Automated tests use a simulated disk driver to cover replacement, ambiguity, busy responses, partial failure and normal completion. They check both request options. No test attempts to eject attached equipment.
+
 ## Read-only cross-check
 
 Run `./scripts/test --live-check` on a Mac with stable connections. This opt-in test compares current USB metadata with a single in-memory `ioreg` property list. It checks service count, registry IDs, vendor and product IDs, locations, names and independent link-rate values when present. It also exercises refresh bursts, stop/start cycles and observer teardown. A physical connection change while the two snapshots are being taken can invalidate the comparison. Wait until enumeration settles and retry.
