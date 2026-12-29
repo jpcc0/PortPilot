@@ -2,7 +2,7 @@ name: macOS CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/network-topology]
   pull_request:
 
 permissions:

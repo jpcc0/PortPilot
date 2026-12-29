@@ -1,11 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ $# -gt 1 || (${1:-} != "" && ${1:-} != --network) ]]; then
+    echo 'Usage: ./scripts/demo [--network]' >&2
+    exit 2
+fi
 ./scripts/build
 if [[ "${PORTPILOT_VERIFY_LAUNCH:-}" == 1 ]]; then
     log=$(mktemp .build/launch.XXXXXXXX)
-    open -n -W --stdout "$PWD/$log" .build/PortPilot.app --args --verify-launch --demo
+    open -n -W --stdout "$PWD/$log" .build/PortPilot.app --args --verify-launch --demo "$@"
     grep -F "Verified PortPilot demo window" "$log"
     exit
 fi
-open -n .build/PortPilot.app --args --demo
+open -n .build/PortPilot.app --args --demo "$@"

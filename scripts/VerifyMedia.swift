@@ -2,7 +2,7 @@ import Foundation
 import ImageIO
 
 let media = URL(fileURLWithPath: "docs/media", isDirectory: true)
-for name in ["topology", "security-review", "port-comparison", "menu-bar", "network-topology", "network-services", "network-compare"] {
+for name in ["topology", "security-review", "port-comparison", "menu-bar", "network-topology", "network-services", "network-compare", "security", "logical", "switch-ports", "timeline", "interface", "activity", "environments", "portpilot-icon"] {
     let url = media.appendingPathComponent(name + ".png")
     let bytes = try Data(contentsOf: url)
     // ImageIO can insert an eXIf block with pixel dimensions. Discard auxiliary
@@ -22,11 +22,11 @@ for name in ["topology", "security-review", "port-comparison", "menu-bar", "netw
     }
     guard let source = CGImageSourceCreateWithData(output as CFData, nil),
           let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-          image.width >= (name == "menu-bar" ? 700 : 2000) else { fatalError("Invalid PNG: " + name) }
+          image.width >= (name == "portpilot-icon" ? 512 : name == "menu-bar" ? 700 : 2000) else { fatalError("Invalid PNG: " + name) }
     try output.write(to: url, options: .atomic)
 }
-print("Verified seven PNGs")
-for name in ["portpilot", "network"] {
+print("Verified 15 PNGs")
+for name in ["portpilot", "network", "overview", "identify", "expand", "route", "incident", "menu"] {
     let file = media.appendingPathComponent(name + ".gif")
     let bytes = try Data(contentsOf: file)
     let source = CGImageSourceCreateWithData(bytes as CFData, nil)!
@@ -37,7 +37,7 @@ for name in ["portpilot", "network"] {
     var seconds = 0.0
     for index in 0..<count {
         let frame = CGImageSourceCreateImageAtIndex(source, index, nil)!
-        precondition((1000...1200).contains(frame.width))
+        precondition(name == "menu" ? frame.width == 350 : (1000...1200).contains(frame.width))
         let values = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as! [String: Any]
         let frameInfo = values[kCGImagePropertyGIFDictionary as String] as! [String: Any]
         seconds += frameInfo[kCGImagePropertyGIFDelayTime as String] as! Double

@@ -3,5 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ./scripts/build
 mkdir -p docs/media
+stage=$(mktemp -d .build/media.XXXXXXXX)
+trap 'rm -rf "$stage"' EXIT
+iconutil -c iconset .build/PortPilot.icns -o "$stage/icon.iconset"
+cp "$stage/icon.iconset/icon_256x256@2x.png" docs/media/portpilot-icon.png
 .build/PortPilot.app/Contents/MacOS/PortPilot --capture
 TMPDIR="$PWD/.build/tmp" xcrun swift -module-cache-path "$PWD/.build/cache" scripts/VerifyMedia.swift

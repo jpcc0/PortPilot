@@ -1,14 +1,39 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+if [[ $# -gt 1 || (${1:-} != "" && ${1:-} != --install) ]]; then
+    echo 'Usage: ./scripts/setup [--install]' >&2
+    exit 2
+fi
 ./scripts/build
+app="$PWD/.build/PortPilot.app"
+
+if [[ "${1:-}" == --install ]]; then
+    destination="${HOME:?Missing home directory}/Applications"
+    mkdir -p "$destination"
+    installed="$destination/PortPilot.app"
+    if [[ -e "$installed" || -L "$installed" ]]; then
+        echo 'PortPilot.app already exists in your Applications folder. Quit it and move the old copy aside before installing again. Use ./scripts/setup to run this build directly.' >&2
+        exit 1
+    fi
+    staging=$(mktemp -d "$destination/.PortPilot.XXXXXXXX")
+    trap 'rm -rf "$staging"' EXIT
+    ditto "$app" "$staging/PortPilot.app"
+    codesign --verify --strict "$staging/PortPilot.app"
+    mv -n "$staging/PortPilot.app" "$destination/"
+    [[ ! -e "$staging/PortPilot.app" ]] || { echo 'Destination changed. No copy was replaced.' >&2; exit 1; }
+    app="$installed"
+    echo "Installed PortPilot in your Applications folder."
+fi
+
 if [[ "${PORTPILOT_VERIFY_LAUNCH:-}" == 1 ]]; then
     log=$(mktemp .build/launch.XXXXXXXX)
-    open -n -W --stdout "$PWD/$log" .build/PortPilot.app --args --verify-launch
+    open -n -W --stdout "$PWD/$log" "$app" --args --verify-launch
     grep -F "Verified PortPilot live window" "$log"
     exit
 fi
-open .build/PortPilot.app || {
-    echo 'Launch failed. Sign in to a macOS desktop and open .build/PortPilot.app from Finder.' >&2
+open "$app" || {
+    echo 'Launch failed. Sign in to a macOS desktop and open the built app from Finder.' >&2
     exit 1
 }

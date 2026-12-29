@@ -45,6 +45,7 @@ enum Media {
         print("GIF · \(frames.count) frames")
     }
     static func run(_ delegate: PilotDelegate) throws {
+        NSTimeZone.default = TimeZone(secondsFromGMT: 0)!
         let app = delegate.model
         let window = delegate.window!
         let light = NSAppearance(named: .aqua), dark = NSAppearance(named: .darkAqua)
@@ -56,6 +57,37 @@ enum Media {
             frames.append((shot, delay))
             if let name = name { try write(shot, "docs/media/" + name) }
         }
+        guard app.demo, app.network.sample else { throw Failure.verification }
+        func finish(_ name: String) throws {
+            try gif(frames, name: name)
+            frames.removeAll()
+        }
+        let network = app.network
+        let menu = NSWindow(contentViewController: NSHostingController(rootView: QuickView(app: app)))
+        menu.isReleasedWhenClosed = false
+        menu.setFrameOrigin(window.frame.origin)
+        menu.appearance = light
+        func menuFrame(_ seconds: Double) throws {
+            frames.append((try image(menu, contentOnly: true), seconds))
+        }
+
+        // Start with an empty physical tree and attach the sample using the live reducer.
+        app.simulateHardware(.unplug)
+        app.selection = nil
+        try frame(1.5)
+        app.simulateHardware(.normal)
+        try frame(2.1)
+        app.select(app.journal.live.first { $0.device.token == "lan" })
+        try frame(2.1)
+        app.select(app.journal.live.first { $0.device.token == "ssd" })
+        try frame(2.1)
+        app.select(app.journal.live.first { $0.device.token == "dock" })
+        app.present(.approve)
+        app.confirm(.approve)
+        try frame(2.2)
+        try finish("identify")
+
+        app.sample()
         try frame(1.65)
         app.advance()
         try frame(2.2, "topology")
@@ -72,39 +104,122 @@ enum Media {
         app.select(app.journal.live.first { $0.device.kinds.contains(.storage) })
         app.pane = .check
         try frame(2.5, "port-comparison")
-        try gif(frames)
-        let menu = NSWindow(contentViewController: NSHostingController(rootView: QuickView(app: app)))
-        menu.isReleasedWhenClosed = false
-        menu.setFrameOrigin(window.frame.origin)
-        menu.appearance = light
-        menu.orderFront(nil)
-        try write(image(menu, contentOnly: true), "docs/media/menu-bar")
-        menu.close()
+        try finish("portpilot")
 
-        // Never inspect local links, preferences or services during capture.
-        guard app.demo else { throw Failure.verification }
-        frames.removeAll()
-        app.openNetwork()
-        let network = app.network
-        guard network.sample, network.focus == "access" else { throw Failure.verification }
-        try frame(2.6, "network-topology")
-        network.focus = "core"
+        app.sample()
+        app.advance()
+        app.savePlace("Engineering Lab", label: "Studio · workbench", note: "Check the dock and network before each field test.")
         try frame(1.8)
+        app.openNetwork()
+        network.atlasExpanded = true
+        try frame(2.2, "network-topology")
+        network.atlasExpanded = false
+        network.focus = "core"
+        try frame(1.9)
         network.focus = "gw"
-        try frame(1.5)
+        try frame(1.9)
+        network.approve("Studio network")
+        network.simulate(.suite)
+        try frame(2.4, "network-compare")
+        app.advance()
+        app.go(.security)
+        guard let keyboard = app.book.events.last(where: { $0.title == "New keyboard interface" }) else { throw Failure.verification }
+        app.highlightedIncident = keyboard.id
+        try frame(2.9, "security")
+        try finish("overview")
+
+        app.go(.network)
+        network.simulate(.normal)
+        network.page = .map
+        network.atlasExpanded = true
+        network.collapsedNodes = ["access", "core"]
+        try frame(1.6)
+        network.collapsedNodes.remove("access")
+        try frame(2.1)
+        network.focus = "core"
+        network.collapsedNodes = []
+        try frame(2.2)
+        network.logicalTopology = true
+        network.focus = "proxmox"
+        try frame(2.2, "logical")
+        network.focus = "k8s"
+        try frame(2.1)
+        try finish("expand")
+
+        network.atlasExpanded = false
+        network.logicalTopology = false
+        for target in ["mac","access","core","gw","proxmox"] {
+            network.focus = target
+            try frame(2.3, target == "core" ? "switch-ports" : nil)
+        }
+        try finish("route")
+        network.page = .overview
+        try frame(2.1, "interface")
+        network.page = .traffic
+        try frame(2.2, "activity")
         network.page = .services
         try frame(1.6, "network-services")
-        network.approve("Studio network")
-        try frame(1.4)
-        network.example(true)
+        network.page = .changes
+        try frame(1.6)
+        network.simulate(.suite)
         guard network.differences.count >= 5 else { throw Failure.verification }
-        try frame(3.6, "network-compare")
-        try gif(frames, name: "network")
-        window.appearance = dark
-        window.setContentSize(NSSize(width: 840, height: 570))
-        try write(image(window), ".build/network-dark")
-        network.page = .map
-        try write(image(window), ".build/network-small")
+        try frame(3.6)
+        network.simulate(.normal)
+        try frame(1.6)
+        try finish("network")
+
+        network.simulate(.suite)
+        app.go(.places)
+        try frame(2, "environments")
+        app.go(.security)
+        app.highlightedIncident = keyboard.id
+        try frame(2.7)
+        app.mark(keyboard.id) { $0.bookmark = true }
+        try frame(1.3)
+        app.mark(keyboard.id) { $0.acknowledged = true }
+        try frame(1.7)
+        app.go(.timeline)
+        if let dns = app.book.events.last(where: { $0.title == "DNS servers changed" }) {
+            app.highlightedIncident = dns.id
+        }
+        try frame(2.8, "timeline")
+        app.highlightedIncident = keyboard.id
+        try frame(2.2)
+        try finish("incident")
+
+        menu.orderFront(nil)
+        app.sample()
+        try menuFrame(1.8)
+        app.advance()
+        try menuFrame(2)
+        app.advance()
+        try menuFrame(2)
+        try write(image(menu, contentOnly: true), "docs/media/menu-bar")
+        app.advance()
+        try menuFrame(2.2)
+        app.advance()
+        try menuFrame(2.2)
+        try finish("menu")
+        menu.close()
+
+        window.makeKeyAndOrderFront(nil)
+        app.openNetwork()
+        network.approve("Studio network")
+        network.simulate(.suite)
+        app.savePlace("Home Lab", label: "Test bench", note: "")
+        for (index, appearance) in [light, dark].enumerated() {
+            window.appearance = appearance
+            window.setContentSize(NSSize(width: index == 0 ? 835 : 1210, height: index == 0 ? 572 : 775))
+            for page in NetworkPage.allCases {
+                network.page = page
+                try write(image(window), ".build/check-\(index)-" + page.rawValue)
+            }
+            for room in [Workspace.security, .places, .timeline, .devices] {
+                app.go(room)
+                try write(image(window), ".build/check-\(index)-" + room.rawValue)
+            }
+            app.openNetwork()
+        }
         app.closeNetwork()
         window.appearance = light
         window.setContentSize(NSSize(width: 1140, height: 735))
