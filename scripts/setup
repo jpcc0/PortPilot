@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+./scripts/build
+open .build/PortPilot.app || {
+    echo 'Launch failed. Sign in to a macOS desktop and open .build/PortPilot.app from Finder.' >&2
+    exit 1
+}

@@ -1,0 +1,74 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+die() { printf 'PortPilot: %s\n' "$*" >&2; exit 1; }
+[[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] ||
+    die 'Use a native Apple Silicon Mac terminal. If using Rosetta, switch to arm64.'
+os=$(sw_vers -productVersion)
+[[ ${os%%.*} -ge 13 ]] || die 'Upgrade to macOS 13 or newer.'
+tools='Install Apple Command Line Tools with xcode-select --install, or select Xcode with DEVELOPER_DIR.'
+compiler=$(xcrun --sdk macosx --find swiftc) || die "$tools"
+sdk=$(xcrun --sdk macosx --show-sdk-path) || die "$tools"
+sdk_version=$(xcrun --sdk macosx --show-sdk-version) || die "$tools"
+[[ ${sdk_version%%.*} -ge 13 ]] || die 'Update Command Line Tools for a macOS 13 or newer SDK.'
+swift=$("$compiler" --version) || die "$tools"
+[[ "$swift" =~ Swift[[:space:]]version[[:space:]]([0-9]+)\.([0-9]+) ]] ||
+    die 'Unable to determine swiftc version. Use Apple Swift 5.8 or newer.'
+(( BASH_REMATCH[1] > 5 || (BASH_REMATCH[1] == 5 && BASH_REMATCH[2] >= 8) )) ||
+    die 'Update Command Line Tools to Apple Swift 5.8 or newer.'
+
+mkdir -p .build/cache .build/tmp
+export TMPDIR="$PWD/.build/tmp"
+export CLANG_MODULE_CACHE_PATH="$PWD/.build/cache"
+flags=(-swift-version 5 -target arm64-apple-macosx13.0 -sdk "$sdk"
+       -module-cache-path "$CLANG_MODULE_CACHE_PATH" -file-prefix-map "$PWD=."
+       -whole-module-optimization)
+out=.build
+case "${1:-debug}" in
+    debug) flags+=(-Onone) ;;
+    release) flags+=(-O); out=.build/release ;;
+    test)
+        shift
+        "$compiler" "${flags[@]}" -parse-as-library -Onone -D TESTING Sources/*.swift Tests/*.swift -o .build/PortPilotTests
+        exec .build/PortPilotTests "$@"
+        ;;
+    *) die 'Usage: ./scripts/build [debug|release]' ;;
+esac
+
+for tool in codesign plutil iconutil; do
+    command -v "$tool" >/dev/null || die "Missing macOS tool $tool. $tools"
+done
+printf 'Building PortPilot for Apple Silicon (macOS SDK %s)…\n' "$sdk_version"
+mkdir -p "$out"
+work=$(mktemp -d "$out/stage.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+bundle="$work/PortPilot.app"
+mkdir -p "$bundle/Contents/"{MacOS,Resources}
+cp Resources/Info.plist "$bundle/Contents/"
+plutil -lint "$bundle/Contents/Info.plist"
+if [[ ! -s .build/PortPilot.icns || scripts/Icon.swift -nt .build/PortPilot.icns ]]; then
+    "$compiler" "${flags[@]}" scripts/Icon.swift -o "$work/render-icon"
+    "$work/render-icon" "$work/PortPilot.iconset"
+    iconutil -c icns -o "$work/PortPilot.icns" "$work/PortPilot.iconset"
+    mv "$work/PortPilot.icns" .build/PortPilot.icns
+fi
+cp .build/PortPilot.icns "$bundle/Contents/Resources/"
+"$compiler" "${flags[@]}" -parse-as-library Sources/*.swift -o "$bundle/Contents/MacOS/PortPilot"
+codesign --force --sign - --timestamp=none "$bundle"
+codesign --verify --strict --verbose=2 "$bundle"
+[[ -x "$bundle/Contents/MacOS/PortPilot" && -s "$bundle/Contents/Resources/PortPilot.icns" ]] ||
+    die 'Incomplete bundle. Check free space and retry.'
+
+# Replace a previous build only after the new bundle passes verification.
+app="$out/PortPilot.app"
+if [[ -e "$app" ]]; then
+    [[ ! -L "$app" && $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == com.jpcc0.PortPilot ]] ||
+        die "Unexpected file at $app. Move it out of the build directory before retrying."
+    mv "$app" "$work/previous.app"
+fi
+if ! mv "$bundle" "$app"; then
+    if [[ -d "$work/previous.app" ]]; then mv "$work/previous.app" "$app"; fi
+    die "Could not install $app."
+fi
+printf 'Verified %s\n' "$app"

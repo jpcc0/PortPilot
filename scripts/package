@@ -1,0 +1,22 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+./scripts/build release
+app=.build/release/PortPilot.app
+version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected a three-part app version.' >&2; exit 1; }
+archive="PortPilot-$version-macOS-arm64.zip"
+mkdir -p dist
+work=$(mktemp -d .build/release/package.XXXXXXXX)
+trap 'rm -rf "$work"' EXIT
+ditto -c -k --norsrc --keepParent "$app" "$work/$archive"
+ditto -x -k "$work/$archive" "$work/check"
+codesign --verify --strict --verbose=2 "$work/check/PortPilot.app"
+"$work/check/PortPilot.app/Contents/MacOS/PortPilot" --smoke
+(
+    cd "$work"
+    shasum -a 256 "$archive" > "$archive.sha256"
+    shasum -a 256 -c "$archive.sha256"
+)
+mv "$work/$archive" "$work/$archive.sha256" dist/
+printf 'Created dist/%s and dist/%s.sha256\n' "$archive" "$archive"
