@@ -152,22 +152,23 @@ struct AtlasInspector: View {
 
     private func hopRow(_ hop: AtlasGraph.Node) -> some View {
         let final = hop.id == node.id
+        let pathColor = hop.stale ? amber : AtlasInk.blue.color(scheme)
         let via = layout.tree.via[hop.id].map { layout.graph.edges[$0] }
         let detail = [via?.evidence.label, via?.speed].compactMap { $0 }.joined(separator: " · ")
         return Button { select(hop.id) } label: {
             HStack(spacing: 8) {
                 ZStack {
                     VStack(spacing: 0) {
-                        Rectangle().fill(hop.id == layout.path.first ? Color.clear : Color.accentColor.opacity(0.6))
-                        Rectangle().fill(final ? Color.clear : Color.accentColor.opacity(0.6))
+                        Rectangle().fill(hop.id == layout.path.first ? Color.clear : pathColor.opacity(0.6))
+                        Rectangle().fill(final ? Color.clear : pathColor.opacity(0.6))
                     }.frame(width: 1.5)
-                    Circle().fill(final ? Color.accentColor : surface).frame(width: 8, height: 8)
-                        .overlay(Circle().stroke(Color.accentColor, lineWidth: 1.5))
+                    Circle().fill(final ? pathColor : surface).frame(width: 8, height: 8)
+                        .overlay(Circle().stroke(pathColor, lineWidth: 1.5))
                 }.frame(width: 12)
                 AtlasIcon(role: hop.role).frame(width: 27, height: 21)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(hop.name).font(.callout.weight(final ? .semibold : .medium)).lineLimit(1)
-                        .foregroundColor(final ? .accentColor : .primary)
+                        .foregroundColor(final ? pathColor : .primary)
                     if !detail.isEmpty {
                         Text(detail).font(.caption).foregroundColor(.secondary).lineLimit(1)
                     }
