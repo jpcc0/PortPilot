@@ -62,6 +62,8 @@ func testExports() throws {
     let pdf = try sanitized.pdf()
     let document = PDFDocument(data: pdf)!
     precondition(document.pageCount > 1)
+    precondition(document.documentAttributes?[PDFDocumentAttribute.producerAttribute] == nil)
+    precondition(pdf.range(of: Data("Quartz PDFContext".utf8)) == nil)
     let body = document.string!
     precondition(body.contains("Investigate soon") && body.contains("12:01:30.000Z"))
     for content in [body, String(decoding: ndjson, as: UTF8.self), String(decoding: safeJSON, as: UTF8.self)] {

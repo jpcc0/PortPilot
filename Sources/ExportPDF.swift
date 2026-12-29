@@ -47,7 +47,7 @@ extension IncidentReport {
             document.title("\(item.utc)    \(item.device ?? "Monitor")    \(item.event.rawValue.replacingOccurrences(of: "_", with: " "))")
             if let evidence = item.evidence { document.paragraph(evidence.summary) }
         }
-        return document.finish()
+        return try document.finish()
     }
 }
 
@@ -130,9 +130,27 @@ private final class ReportPages {
         write(text, size: 10, bold: false, color: ink)
     }
 
-    func finish() -> Data {
+    func finish() throws -> Data {
         context.endPDFPage()
         context.closePDF()
-        return bytes as Data
+
+        // Quartz adds the exact OS build in /Producer, even with no metadata
+        // requested. Clear the Info dictionary in our own Quartz output in place
+        // to preserve PDF cross-reference offsets. Fail closed on format changes.
+        var data = bytes as Data
+        guard let key = data.range(of: Data("/Producer ".utf8), options: .backwards),
+              let start = data.range(of: Data("<<".utf8), options: .backwards, in: 0..<key.lowerBound),
+              let end = data.range(of: Data(">>".utf8), in: key.upperBound..<data.count),
+              end.lowerBound - start.upperBound < 1024 else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let metadata = start.upperBound..<end.lowerBound
+        data.replaceSubrange(metadata, with: repeatElement(UInt8(0x20), count: metadata.count))
+        guard let provider = CGDataProvider(data: data as CFData),
+              let result = CGPDFDocument(provider), result.numberOfPages == page,
+              let info = result.info, CGPDFDictionaryGetCount(info) == 0 else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return data
     }
 }
