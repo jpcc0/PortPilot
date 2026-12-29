@@ -10,6 +10,20 @@ enum Dialog: String, Identifiable {
 
 final class Pilot: ObservableObject {
     @Published var journal = Journal()
+    @Published private(set) var showingNetwork = false
+    let network = NetworkReview()
+    func openNetwork() {
+        guard !showingNetwork else { return }
+        let preferred = selected?.device.networks.first ?? journal.live.compactMap { $0.device.networks.first }.first
+        network.enter(demo: demo, preferred: preferred, persist: !transient)
+        showingNetwork = true
+    }
+    func closeNetwork() {
+        if showingNetwork {
+            showingNetwork = false
+            network.leave()
+        }
+    }
     @Published var selection: UUID? { didSet {
         if oldValue != selection { chosen = nil; reveal = false; pane = .overview }
     }}
@@ -149,16 +163,19 @@ final class Pilot: ObservableObject {
         }
     }
     func stop() {
+        closeNetwork()
         monitor?.stop()
         monitor = nil
         timer?.invalidate()
     }
     func gap(_ reason: String) {
         guard !demo else { return }
+        if showingNetwork { network.resetSources() }
         journal.gap(at: Date(), reason: reason)
         save()
     }
     func refresh() {
+        if showingNetwork { network.refresh() }
         if !demo { loading = true; monitor?.refresh() }
     }
     private func reconcile(_ devices: [Device]) {
@@ -253,6 +270,7 @@ final class Pilot: ObservableObject {
         }
     }
     func navigate(_ id: UUID?, to destination: Pane = .overview) {
+        closeNetwork()
         showWindow?()
         table = false
         search = ""

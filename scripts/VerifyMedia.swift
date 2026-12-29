@@ -2,7 +2,7 @@ import Foundation
 import ImageIO
 
 let media = URL(fileURLWithPath: "docs/media", isDirectory: true)
-for name in ["topology", "security-review", "port-comparison", "menu-bar"] {
+for name in ["topology", "security-review", "port-comparison", "menu-bar", "network-topology", "network-services", "network-compare"] {
     let url = media.appendingPathComponent(name + ".png")
     let bytes = try Data(contentsOf: url)
     // ImageIO can insert an eXIf block with pixel dimensions. Discard auxiliary
@@ -25,20 +25,23 @@ for name in ["topology", "security-review", "port-comparison", "menu-bar"] {
           image.width >= (name == "menu-bar" ? 700 : 2000) else { fatalError("Invalid PNG: " + name) }
     try output.write(to: url, options: .atomic)
 }
-let file = media.appendingPathComponent("portpilot.gif")
-let bytes = try Data(contentsOf: file)
-let source = CGImageSourceCreateWithData(bytes as CFData, nil)!
-let properties = CGImageSourceCopyProperties(source, nil) as? [String: Any]
-let gif = properties?[kCGImagePropertyGIFDictionary as String] as? [String: Any]
-precondition(gif?[kCGImagePropertyGIFLoopCount as String] as? Int == 0)
-let count = CGImageSourceGetCount(source)
-var seconds = 0.0
-for index in 0..<count {
-    let frame = CGImageSourceCreateImageAtIndex(source, index, nil)!
-    precondition((1000...1200).contains(frame.width))
-    let values = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as! [String: Any]
-    let frameInfo = values[kCGImagePropertyGIFDictionary as String] as! [String: Any]
-    seconds += frameInfo[kCGImagePropertyGIFDelayTime as String] as! Double
+print("Verified seven PNGs")
+for name in ["portpilot", "network"] {
+    let file = media.appendingPathComponent(name + ".gif")
+    let bytes = try Data(contentsOf: file)
+    let source = CGImageSourceCreateWithData(bytes as CFData, nil)!
+    let properties = CGImageSourceCopyProperties(source, nil) as? [String: Any]
+    let gif = properties?[kCGImagePropertyGIFDictionary as String] as? [String: Any]
+    precondition(gif?[kCGImagePropertyGIFLoopCount as String] as? Int == 0)
+    let count = CGImageSourceGetCount(source)
+    var seconds = 0.0
+    for index in 0..<count {
+        let frame = CGImageSourceCreateImageAtIndex(source, index, nil)!
+        precondition((1000...1200).contains(frame.width))
+        let values = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as! [String: Any]
+        let frameInfo = values[kCGImagePropertyGIFDictionary as String] as! [String: Any]
+        seconds += frameInfo[kCGImagePropertyGIFDelayTime as String] as! Double
+    }
+    precondition(count >= 5 && (8...15).contains(seconds) && bytes.count < 10_000_000)
+    print("Verified \(name) looping GIF (\(count) frames, \(seconds) seconds, \(bytes.count) bytes)")
 }
-precondition(count >= 5 && (8...15).contains(seconds) && bytes.count < 10_000_000)
-print("Verified four PNGs and looping GIF (\(count) frames, \(seconds) seconds, \(bytes.count) bytes)")

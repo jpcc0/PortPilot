@@ -7,6 +7,7 @@ import Foundation
         try testEject()
         try inventoryChecks()
         try testExports()
+        try testNetwork()
         if CommandLine.arguments.contains("--live-check") { try liveCheck() }
         print("PortPilot checks passed")
     }

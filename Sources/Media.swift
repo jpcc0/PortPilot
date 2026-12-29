@@ -27,8 +27,8 @@ enum Media {
         guard CGImageDestinationFinalize(out) else { throw Failure.encode }
         print("\(name) · \(image.width) × \(image.height)")
     }
-    static func gif(_ frames: [(CGImage, Double)]) throws {
-        let url = root.appendingPathComponent("docs/media/portpilot.gif")
+    static func gif(_ frames: [(CGImage, Double)], name: String = "portpilot") throws {
+        let url = root.appendingPathComponent("docs/media/" + name + ".gif")
         guard let out = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, frames.count, nil) else { throw Failure.encode }
         CGImageDestinationSetProperties(out, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
         for (frame, delay) in frames {
@@ -80,6 +80,34 @@ enum Media {
         menu.orderFront(nil)
         try write(image(menu, contentOnly: true), "docs/media/menu-bar")
         menu.close()
+
+        // Never inspect local links, preferences or services during capture.
+        guard app.demo else { throw Failure.verification }
+        frames.removeAll()
+        app.openNetwork()
+        let network = app.network
+        guard network.sample, network.focus == "access" else { throw Failure.verification }
+        try frame(2.6, "network-topology")
+        network.focus = "core"
+        try frame(1.8)
+        network.focus = "gw"
+        try frame(1.5)
+        network.page = .services
+        try frame(1.6, "network-services")
+        network.approve("Studio network")
+        try frame(1.4)
+        network.example(true)
+        guard network.differences.count >= 5 else { throw Failure.verification }
+        try frame(3.6, "network-compare")
+        try gif(frames, name: "network")
+        window.appearance = dark
+        window.setContentSize(NSSize(width: 840, height: 570))
+        try write(image(window), ".build/network-dark")
+        network.page = .map
+        try write(image(window), ".build/network-small")
+        app.closeNetwork()
+        window.appearance = light
+        window.setContentSize(NSSize(width: 1140, height: 735))
         delegate.preferences()
         try write(image(delegate.settings!), ".build/settings")
         delegate.settings?.close()

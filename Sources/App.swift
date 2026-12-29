@@ -11,7 +11,8 @@ struct PortPilot {
             guard let root = snapshot.live.first, snapshot.live.count == 4,
                   snapshot.findings(for: root.id).contains(where: { $0.title == "New keyboard interface" }),
                   snapshot.revisions.count == 1 else { exit(1) }
-            print("Packaged demo and comparison smoke passed")
+            guard SampleNetwork.map(false).path(to: "gw") == ["mac","access","core","gw"] else { exit(1) }
+            print("Packaged demo, network topology and comparison smoke passed")
             return
         }
         let app = NSApplication.shared
@@ -51,6 +52,9 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
             window.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - 570, y: screen.visibleFrame.midY - 367))
         } else { window.center() }
         if !capture {
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+                self?.model.closeNetwork()
+            })
             status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             status?.button?.image = portGlyph()
             status?.button?.imagePosition = .imageLeading
@@ -101,6 +105,7 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
     func applicationWillTerminate(_ note: Notification) {
         model.stop()
         for observer in observers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
         if let item = status { NSStatusBar.system.removeStatusItem(item) }
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {

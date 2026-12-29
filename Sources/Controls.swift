@@ -12,7 +12,7 @@ struct EditView: View {
         case .approve: return ("Save approved connection", "Name this arrangement. This saves the selected accessory and its connected children. Approval is a local preference and cannot verify authenticity or prevent input.", "Approve this version")
         case .alias: return ("Edit alias", "Give this accessory a local name. Clear the field to show its reported name.", "Save")
         case .port: return ("Label observed port", "Confirm the route after reconnecting. Use a label you recognize. The route may change if a hub moves.", "Save label")
-        case .clear: return ("Delete all history?", "This erases saved observations, aliases, port labels and approvals. Connected hardware will be rediscovered.", "Delete history")
+        case .clear: return ("Delete accessory history?", "This erases saved observations, aliases, port labels and approvals. Connected hardware will be rediscovered. Delete network baselines separately in Network.", "Delete history")
         case .revoke: return ("Revoke approval?", "All saved arrangements containing this accessory will be marked revoked. Their snapshots remain in history.", "Revoke")
         default: return ("Forget this accessory?", "Remove its observations, aliases and saved references. If still connected, it will appear again as unfamiliar.", "Forget")
         }
@@ -67,7 +67,7 @@ struct SettingsView: View {
                     Text("7 days").tag(7); Text("30 days").tag(30); Text("90 days").tag(90); Text("Until deleted").tag(0)
                 }.onChange(of: app.retention) { _ in app.settings() }
                 Text("Saved versions stay until forgotten. No uploads or device enforcement.").font(.callout).foregroundColor(.secondary)
-                Button(app.demo ? "Delete sample history…" : "Delete history…") { app.showWindow?(); app.present(.clear) }
+                Button(app.demo ? "Delete sample history…" : "Delete history…") { app.closeNetwork(); app.showWindow?(); app.present(.clear) }
             }
             if let error = error { Text(error).foregroundColor(amber) }
         }.formStyle(.grouped).frame(width: 475, height: 500)
@@ -100,6 +100,9 @@ struct QuickView: View {
                         group(r, depth: 0)
                     }
                     Divider().padding(.vertical, 5)
+                    Button { app.openNetwork(); app.showWindow?() } label: {
+                        Label("Network topology", systemImage: "network")
+                    }.buttonStyle(.link)
                     Text("Recent changes").font(.callout.weight(.semibold)).foregroundColor(.secondary)
                     ForEach(recent) { event in
                         Button { app.navigate(event.recordID, to: .changes) } label: {

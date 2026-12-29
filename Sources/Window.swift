@@ -11,6 +11,14 @@ struct PilotWindow: View {
     @ObservedObject var app: Pilot
     @FocusState var searching: Bool
     var body: some View {
+        if app.showingNetwork {
+            NetworkWorkspace(app: app, state: app.network)
+        } else {
+            hardware
+        }
+    }
+
+    private var hardware: some View {
         GeometryReader { geometry in
             let right = app.inspector && geometry.size.width >= 1030
             VStack(spacing: 0) {
@@ -66,6 +74,10 @@ struct PilotWindow: View {
                 Text("PortPilot").font(.system(size: 15, weight: .semibold))
             }
             Spacer(minLength: 0)
+            Button { app.openNetwork() } label: {
+                if width >= 980 { Label("Network", systemImage: "network") }
+                else { Image(systemName: "network") }
+            }.help("Network topology (⌘3)").accessibilityLabel("Network topology").keyboardShortcut("3")
             Button { app.table.toggle() } label: {
                 Image(systemName: app.table ? "list.bullet.indent" : "tablecells")
             }.help("Switch tree and table (⌘2)").accessibilityLabel("Switch tree and table").keyboardShortcut("2")
@@ -143,6 +155,10 @@ struct Sidebar: View {
                     Text(app.search.isEmpty ? "Connections" : "Search results").sectionHeading()
                     if app.search.isEmpty {
                         Label("This Mac", systemImage: "laptopcomputer").fontWeight(.medium).padding(.horizontal, 10).frame(height: 29)
+                        Button { app.openNetwork() } label: {
+                            Label("Network topology", systemImage: "network")
+                                .padding(.horizontal, 10).frame(height: 27)
+                        }.buttonStyle(.plain)
                         ForEach(Set(app.journal.live.map { $0.device.controller }).sorted(), id: \.self) { controller in
                             Button { toggle(&app.rootsClosed, controller) } label: {
                                 HStack {

@@ -1,6 +1,6 @@
 # PortPilot
 
-PortPilot shows what your Mac’s accessories can do and what changed since you last approved a connection.
+PortPilot follows a connection from your Mac through a USB dock to Ethernet, compares it with a saved baseline and shows which links have supporting evidence.
 
 ![PortPilot saves a simulated Desk dock, detects a new keyboard interface, opens See changes and compares the SSD’s 5 Gb/s and 480 Mb/s links](docs/media/portpilot.gif)
 
@@ -15,6 +15,19 @@ cd PortPilot
 ```
 
 Already in the checkout? **`./scripts/setup`** builds, verifies and opens `.build/PortPilot.app`. No account, extra packages, administrator access or full Xcode installation is needed. The deployment target is macOS 13. Local runtime verification used macOS 26.5. See [build requirements and signing](docs/build.md).
+
+## Follow a network connection
+
+Select **Network topology** in the sidebar or press **⌘3**. Pick an interface to see its addresses, prefix, gateway, DNS and reported Ethernet link speed. If the Mac can associate that interface with a USB adapter, PortPilot shows the accessory path.
+
+![Simulated PortPilot network following a switch uplink to the router and comparing connection changes](docs/media/network.gif)
+
+- **Try sample network** shows a complete, simulated network. Follow port 24 to the core switch, open Services, save a sample baseline and simulate changes.
+- **Browse with Bonjour** optionally lists advertised printers and file shares on active interfaces. Service visibility is separate from port assignments.
+- **Read local LLDP** uses an existing local agent if available. **Open switch map** shows devices and uplinks in a compatible administrator export. An Ethernet cable alone cannot reveal every switch, device or physical port.
+- **Save baseline** records a local reference. Select it later to compare the observed port, negotiated speed, gateway, DNS and service changes.
+
+Read the [network guide and interchange format](docs/network.md) for source limitations, permissions, screenshots and troubleshooting.
 
 ## Try Desk dock
 
@@ -55,6 +68,7 @@ Click the port glyph for connected branches and recent changes. Click a row to i
 | Shortcut | Action |
 | --- | --- |
 | ⌘1 / ⌘2 | Show PortPilot / switch tree and table |
+| ⌘3 | Switch between Devices and Network |
 | ⌘F / ⌘R | Search / refresh live inventory |
 | ⌘S / ⌘K | Save a baseline / compare |
 | ⌘I | Toggle the inspector on wide windows |
@@ -65,6 +79,7 @@ Use the arrow keys in the table and Return to open the selection. On narrow wind
 ## Privacy and limits
 
 - The live monitor uses published IOKit and Disk Arbitration metadata. It does not read keystrokes, network traffic, file contents or serial data. There is no background upload, privileged helper, kernel extension or Full Disk Access requirement.
+- Network configuration is read locally. Optional Bonjour browsing sends discovery queries for printers and file shares. Saved network baselines are separate plaintext preferences under Application Support. Delete them in Network → Compare.
 - Live history is local. It includes accessory labels, volume metadata, observed routes and event times. A per-install Keychain key protects matching digests. See [storage and matching](docs/architecture.md). Set retention or delete history in Settings.
 - [Incident PDF and JSON reports](docs/reports.md) omit names, paths, identifiers and host information by default. Check the preview, particularly if you include a note. [Export for Blackbox](docs/portpilot-events.md) saves a separate, minimal local file. Neither app requires the other.
 - PortPilot follows registry ancestry. A physical dock can expose multiple independent branches. Thunderbolt associations, speed capabilities, internal markers, mounted volumes and driver-provided serial or network services depend on what macOS publishes. Brief events between scans can be missed. See [live sources and limits](docs/live.md).
@@ -100,10 +115,13 @@ flowchart LR
   E --> F[Compare with saved revision]
   F --> G[Window and menu]
   E --> H[User-selected export]
+  N[Mac network settings] --> R[Network comparison]
+  M[Optional service and switch evidence] --> R
+  R --> G
 ```
 
 See the [architecture](docs/architecture.md), [manual checks](docs/verification.md) and [CI, packaging and notarization guide](docs/build.md).
 
 ## Uninstall
 
-Turn off launch at login, delete history if desired, then quit PortPilot. Remove the app and any copies you made. Remove `~/Library/Application Support/PortPilot` to erase remaining local history. To remove preferences, run `defaults delete com.jpcc0.PortPilot` after quitting. In Keychain Access, remove only the `com.jpcc0.PortPilot` item for `local-matching`. Separately delete any exports you saved. Build outputs live in this checkout’s `.build/` and `dist/`.
+Turn off launch at login, delete network baselines and accessory history if desired, then quit PortPilot. Remove the app and any copies you made. Remove `~/Library/Application Support/PortPilot` to erase remaining local history. To remove preferences, run `defaults delete com.jpcc0.PortPilot` after quitting. In Keychain Access, remove only the `com.jpcc0.PortPilot` item for `local-matching`. Separately delete any exports you saved. Build outputs live in this checkout’s `.build/` and `dist/`.

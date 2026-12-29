@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "observed": "2026-01-15T12:00:10Z",
+  "interface": "en8",
+  "nodes": [
+    {"id":"mac", "name":"This Mac", "role":"computer", "ip":"192.0.2.42"},
+    {"id":"access", "name":"Studio switch", "role":"switch", "ip":"192.0.2.2", "vendor":"Harbor", "model":"Edge 24"},
+    {"id":"printer", "name":"Print station", "role":"printer", "ip":"192.0.2.50"},
+    {"id":"nas", "name":"Archive NAS", "role":"storage", "ip":"192.0.2.100"},
+    {"id":"core", "name":"Core switch", "role":"switch", "ip":"192.0.2.3", "vendor":"Harbor", "model":"Core 8"},
+    {"id":"gw", "name":"Studio router", "role":"router", "ip":"192.0.2.1"}
+  ],
+  "links": [
+    {"a":"access", "portA":"07", "b":"mac", "portB":"en8", "evidence":"controller"},
+    {"a":"access", "portA":"09", "b":"printer", "portB":"LAN", "evidence":"controller"},
+    {"a":"access", "portA":"12", "b":"nas", "portB":"LAN 1", "evidence":"controller"},
+    {"a":"access", "portA":"24", "b":"core", "portB":"04", "evidence":"lldp"},
+    {"a":"core", "portA":"08", "b":"gw", "portB":"LAN", "evidence":"lldp"}
+  ]
+}
