@@ -16,3 +16,13 @@ Review the preview before saving. The app writes the exact bytes shown to the lo
 The exporter chooses structured fields from an allowlist. Personal and device names, user aliases, host details, assigned event IDs, serial numbers, digests, port paths, addresses, volume names and raw descriptors stay out of the report. Report-local aliases preserve relationships. Timing and unusual combinations of device classes can still be recognizable.
 
 Notes are withheld by default. Enabling **Include unredacted note** includes your text after control-character cleanup and a 500 Unicode scalar limit. Leave private details out. A saved report remains at your chosen location even if you later clear app history. The [Blackbox handoff](portpilot-events.md) has its own narrower schema and never includes notes.
+
+## Timeline and Security reports
+
+The **Report** button in Timeline or Security takes the currently filtered entries. A Timeline date filter includes the selected final minute. The PDF and JSON preview the same ordered observations. Saving uses the selected local file and format. Nothing is sent to a controller or companion app.
+
+The JSON document has the marker `portpilot.incident.v2`, a simulation flag, limitations and an array of rows. Each row includes UTC time, category, priority, a report-local subject, change label, previous and current aliases, a generalized source and the bookmark and acknowledgement flags. Selected speed and state values survive redaction. Private notes, raw names, IPs, identifiers and free-form evidence stay off the report. Unrecognized titles use a generic category description. Repeated aliases are meaningful within one export only.
+
+This report is separate from the hardware report and from **Export for Blackbox**. Blackbox still receives only the v1 accessory events specified in [the handoff contract](portpilot-events.md).
+
+**Topology → Export** creates an independent SVG. Names and port information are excluded by default. The drawing still reveals the shapes of branches, the kinds of device and the selected path. [Diagram privacy](topology.md)

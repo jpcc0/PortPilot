@@ -1,12 +1,14 @@
+<img src="docs/media/portpilot-icon.png" width="88" align="right" alt="PortPilot connector icon">
+
 # PortPilot
 
-PortPilot follows a connection from your Mac through a USB dock to Ethernet, compares it with a saved baseline and shows which links have supporting evidence.
+See what’s plugged into your Mac, follow the connection to your network, and find out what changed since your last visit.
 
-![PortPilot saves a simulated Desk dock, detects a new keyboard interface, opens See changes and compares the SSD’s 5 Gb/s and 480 Mb/s links](docs/media/portpilot.gif)
+![PortPilot saves a Desk dock baseline, spots a new keyboard interface, opens See changes and compares an SSD link before and after](docs/media/portpilot.gif)
 
-## Run it
+## Get started
 
-On an Apple Silicon Mac with Apple Command Line Tools, run the following in Terminal.
+On an Apple Silicon Mac with Apple Command Line Tools, open Terminal and run
 
 ```sh
 git clone https://github.com/jpcc0/PortPilot.git
@@ -14,114 +16,148 @@ cd PortPilot
 ./scripts/setup
 ```
 
-Already in the checkout? **`./scripts/setup`** builds, verifies and opens `.build/PortPilot.app`. No account, extra packages, administrator access or full Xcode installation is needed. The deployment target is macOS 13. Local runtime verification used macOS 26.5. See [build requirements and signing](docs/build.md).
+Already have the source? Run **`./scripts/setup`** inside the folder to build and open PortPilot. To keep a copy in your own Applications folder, run **`./scripts/setup --install`** or open **Install.command** in a trusted checkout. No account, package manager, admin password or full Xcode installation is required.
 
-## Follow a network connection
+PortPilot targets **macOS 13 and later**. Local testing used **macOS 26.5**. Builds are ad hoc signed. [Requirements, verification and signing](docs/build.md)
 
-Select **Network topology** in the sidebar or press **⌘3**. Pick an interface to see its addresses, prefix, gateway, DNS and reported Ethernet link speed. If the Mac can associate that interface with a USB adapter, PortPilot shows the accessory path.
+## What am I connected to?
 
-![Simulated PortPilot network following a switch uplink to the router and comparing connection changes](docs/media/network.gif)
+Open **Network topology** to see the route from your Mac through a dock and an Ethernet adapter. Switch ports appear when a network source supplies them. Click a device to trace its path, select a port to follow the next link, or search by name, IP or port. Turn off **Accessories** to focus on the network.
 
-- **Try sample network** shows a complete, simulated network. Follow port 24 to the core switch, open Services, save a sample baseline and simulate changes.
-- **Browse with Bonjour** optionally lists advertised printers and file shares on active interfaces. Service visibility is separate from port assignments.
-- **Read local LLDP** uses an existing local agent if available. **Open switch map** shows devices and uplinks in a compatible administrator export. An Ethernet cable alone cannot reveal every switch, device or physical port.
-- **Save baseline** records a local reference. Select it later to compare the observed port, negotiated speed, gateway, DNS and service changes.
+![Physical sample map showing a Mac, dock, SSD, serial adapter, Ethernet, two switches, router, four Pi boards, access point, printer, NAS and Proxmox host](docs/media/network-topology.png)
 
-Read the [network guide and interchange format](docs/network.md) for source limitations, permissions, screenshots and troubleshooting.
+**Try the entire lab without connecting any equipment.** Run `./scripts/demo --network` or choose **Try sample network**. The simulation is labeled throughout and uses separate, in-memory history.
 
-## Try Desk dock
+1. Select **Studio switch** and open **View ports** if the inspector is hidden. Follow **24** to the core switch, then **08** to the router. Fold a branch with its chevron. Press **⌘0** to fit.
+2. Switch to **Logical** to find the gateway, a virtual machine and Kubernetes. Choose **Interface** to check addresses, DNS and link negotiation. **Activity** shows receive and transmit rates over time.
+3. Choose **Save sample baseline** and **Simulate changes**. Compare a slower link, a new gateway, DNS, the reported switch port and a missing printer advertisement. Try **Restore sample** or use **Simulate** to change one condition at a time.
 
-Run **`./scripts/demo`** or click **Explore sample dock**. The bottom strip labels the simulation. It has its own in-memory history and never opens a device.
+![Selecting a core switch shows its port assignments, upstream route and reported evidence](docs/media/switch-ports.png)
 
-1. Choose **Save baseline** in the bottom strip. Inspect the dock, Studio SSD, USB Ethernet and serial adapter.
-2. Click **Simulate changes**, then **See changes**. The dock now reports a boot keyboard interface. Check whether the added input capability makes sense for this setup.
-3. Select **Studio SSD → Port check**. Its reported link dropped from 5 Gb/s to 480 Mb/s. This is a separate performance observation. The app has not measured file transfer speed.
-4. Use **Disconnect serial** and **Reconnect serial**. Select **Serial adapter → History → Export for Blackbox… → Latest reconnect**. Preview the two events and choose **Save a Copy…** for the [exact v1 fixture](docs/portpilot-events.md).
-5. Choose **Exit sample** for live inventory. Any time spent away from a previous live session is an observation gap.
+### How far can it see on my network?
 
-![Saved Desk dock arrangement with a USB controller, three downstream accessories, their reported link rates and the inspector](docs/media/topology.png)
-
-## Review a real connection
-
-Select a hub to review its branch, or select a single accessory. Expand the arrows to see functions, volumes and serial ports. Search by name, alias, vendor, class, model ID or port. In **Advanced evidence**, inspect the USB class triplets, source and observation times. Unique serials are masked. **Copy path** puts a serial path on the clipboard without opening the port.
-
-After checking the functions, choose **Save baseline** and name the arrangement. On a later connection, **Compare** uses the last applicable approval. An amber finding calls for review. **Keep under review** leaves the baseline alone. **Approve this version** saves another snapshot. Open **History** to compare an older revision. The accessory actions menu also supports aliases, a one-hour mute, revocation and forgetting.
-
-![Comparison of the dock's added keyboard capability and the SSD's lower negotiated link, with separate explanations and review actions](docs/media/security-review.png)
-
-A familiar identifier is evidence for a possible match. Anyone can copy descriptors. A missing or reused serial can make a match uncertain. Approval is your local reference and cannot authenticate an accessory, block hardware or prevent keystrokes.
-
-### Check a cable or port
-
-**Eject mounted drives before moving anything.** In **Port check**, choose **Record A**, disconnect and wait for PortPilot to show the change. Switch one cable or port, reconnect and compare the path, link and missing functions. Confirm the matching device before labeling its observed route. Try the same cable directly on the Mac to isolate the hub, then swap only the cable. No drive write test runs.
-
-![Port check compares Studio SSD on two paths and shows a change from 5 Gb/s to 480 Mb/s with safe handling guidance](docs/media/port-comparison.png)
-
-A reported maximum describes capability. Link speed describes negotiation. Requested current describes a request. PortPilot measures neither throughput nor live power. Missing OS fields stay unavailable. A registry location cannot establish which side of a Mac you used.
-
-### Keep an eye on changes
-
-Click the port glyph for connected branches and recent changes. Click a row to inspect it. Closing the window leaves the monitor running. **Quit** stops it. **Travel mode** draws attention to unrecognized hardware and gives a summary on exit. It does not edit approvals. Use **Settings** to opt into notifications, show internal devices, set retention, launch at login or hide the menu count.
-
-<img src="docs/media/menu-bar.png" width="350" alt="PortPilot menu popover showing the simulated dock and links to recent interface and speed changes">
-
-| Shortcut | Action |
+| Source | What you can learn |
 | --- | --- |
-| ⌘1 / ⌘2 | Show PortPilot / switch tree and table |
-| ⌘3 | Switch between Devices and Network |
-| ⌘F / ⌘R | Search / refresh live inventory |
-| ⌘S / ⌘K | Save a baseline / compare |
-| ⌘I | Toggle the inspector on wide windows |
-| ⌘, / ⌘Q | Settings / quit |
+| Mac alone | Active interfaces, addresses, prefixes, routes, DNS, available DHCP and link details, local counters, and USB parents where macOS provides an association. |
+| Services → Browse with Bonjour | Advertised printers and file shares on active links. Discovery is optional. A service advertisement cannot establish a cable route. |
+| Add source | Import a [JSON map](docs/network.md), read a local LLDP agent’s neighbor report, or label an unmanaged switch yourself. Manual and inferred relationships are identified. |
+| Controllers | Read a snapshot from an authorized UniFi, Cisco Meraki, MikroTik, TP-Link Omada, Aruba Central, Proxmox VE or Tailscale deployment. [Setup, API coverage and limits](docs/providers.md) |
 
-Use the arrow keys in the table and Return to open the selection. On narrow windows, find evidence below the main details.
+Plugging into a switch alone won't reveal every other client or the next switch. Equipment can be silent, behind another bridge, or outside the scope of a report. PortPilot leaves unsupported connections out of the path. The diagram represents the available evidence at a point in time. [Explore the map](docs/topology.md) · [Understand the measurements](docs/telemetry.md)
 
-## Privacy and limits
+## What changed?
 
-- The live monitor uses published IOKit and Disk Arbitration metadata. It does not read keystrokes, network traffic, file contents or serial data. There is no background upload, privileged helper, kernel extension or Full Disk Access requirement.
-- Network configuration is read locally. Optional Bonjour browsing sends discovery queries for printers and file shares. Saved network baselines are separate plaintext preferences under Application Support. Delete them in Network → Compare.
-- Live history is local. It includes accessory labels, volume metadata, observed routes and event times. A per-install Keychain key protects matching digests. See [storage and matching](docs/architecture.md). Set retention or delete history in Settings.
-- [Incident PDF and JSON reports](docs/reports.md) omit names, paths, identifiers and host information by default. Check the preview, particularly if you include a note. [Export for Blackbox](docs/portpilot-events.md) saves a separate, minimal local file. Neither app requires the other.
-- PortPilot follows registry ancestry. A physical dock can expose multiple independent branches. Thunderbolt associations, speed capabilities, internal markers, mounted volumes and driver-provided serial or network services depend on what macOS publishes. Brief events between scans can be missed. See [live sources and limits](docs/live.md).
-- Eject is offered only for a clearly identified, mounted removable volume with no ambiguous siblings. It requires confirmation and never forces unmount. Use Finder if the control is unavailable. Wait for confirmation before unplugging.
+Start in **Devices** for real hardware, or run **`./scripts/demo`** for the sample Desk dock. Check the listed functions and choose **Save baseline**. In the sample, select **Simulate changes → See changes**. An added keyboard interface deserves a different response from a slower SSD. Check for an expected keyboard before approving the new version. For the SSD, safely eject mounted media before changing one cable or port at a time.
 
-## First-run help
+![Desk dock with three attached accessories in the Devices workspace](docs/media/topology.png)
 
-| Symptom | What to do |
+| Hardware comparison | Network comparison |
 | --- | --- |
-| Compiler or SDK missing | Run `xcode-select --install`, finish Apple's installer and rerun setup. Use a native arm64 terminal. |
-| Downloaded ZIP will not open | Local builds are ad hoc signed. Use the source setup above and leave Gatekeeper enabled. |
-| Nothing appears | Unlock the Mac, check macOS accessory permissions and press ⌘R. Try the sample. A charge-only cable cannot carry USB data. |
-| History or Keychain warning | Unlock the login keychain, check free space and relaunch. A history read failure leaves the original file alone. |
-| Notifications denied | Allow PortPilot in System Settings → Notifications, then enable notifications in the app. |
+| ![A newly reported keyboard interface and a slower SSD link appear separately](docs/media/security-review.png) | ![Saved and current Ethernet, gateway, DNS, switch port and printer visibility](docs/media/network-compare.png) |
 
-For reproducible issues, [open an issue](https://github.com/jpcc0/PortPilot/issues) with the macOS version, steps and synthetic examples. Keep private inventory out of public issues. See [security reporting](SECURITY.md).
+**Security** combines findings with their time, before and after values, supporting evidence, confidence and suggested action. Acknowledge a finding to record a review. Approving a version is a separate decision. Open **Identities** for accessory history or **Firmware** for reported versions and available vendor references.
 
-## Build and verify
+![Security workspace showing evidence and a recommended check for an unexpected keyboard interface](docs/media/security.png)
+
+**Environments** saves the current hardware and selected network together. Name a setup, add a private note, and save a new version after intentional changes. A likely match is a suggestion. **Timeline** lets you filter, bookmark and annotate hardware and network events, then preview a redacted [PDF or JSON report](docs/reports.md). The optional [Blackbox v1 handoff](docs/portpilot-events.md) stays a separate, user-selected file.
+
+| Saved environment | Unified timeline |
+| --- | --- |
+| ![A saved lab and changes to the current connection](docs/media/environments.png) | ![Events from the network and dock together with an inspectable DNS change](docs/media/timeline.png) |
+
+### Watch the workflows
+
+All captures use the running Mac app with simulated data.
+
+<details>
+<summary>Explore the eight demos</summary>
+
+#### Connect a dock
+![The empty sample fills with a dock and three recognized accessories](docs/media/identify.gif)
+
+#### Expand the map
+![The access and core switches unfold before switching to virtual guests](docs/media/expand.gif)
+
+#### Follow the cable
+![Selecting the Mac, access switch, core, router and server highlights each path](docs/media/route.gif)
+
+#### Compare a network
+![Interface and activity, then a baseline, five changes and their restoration](docs/media/network.gif)
+
+#### Investigate a finding
+![Bookmark and acknowledge a keyboard finding, then inspect its timeline](docs/media/incident.gif)
+
+#### Use the menu bar
+![Menu bar popover follows the dock and its serial adapter during a reconnect](docs/media/menu.gif)
+
+#### Walk through PortPilot
+![From the Desk dock through the network to a Security finding](docs/media/overview.gif)
+
+[Return to the keyboard and SSD comparison](#portpilot)
+
+</details>
+
+<details>
+<summary>More screenshots</summary>
+
+![Logical diagram with virtual guests and gateway](docs/media/logical.png)
+![Interface configuration and USB association](docs/media/interface.png)
+![Traffic chart showing separate throughput and negotiated rates](docs/media/activity.png)
+![Simulated file sharing and printer advertisements](docs/media/network-services.png)
+![Port comparison for an SSD after a route and speed change](docs/media/port-comparison.png)
+<img src="docs/media/menu-bar.png" width="350" alt="PortPilot menu bar popover with connected accessories and recent changes">
+
+</details>
+
+## Everyday use
+
+- **Hardware** includes USB hubs and composite devices, external storage, input, audio, cameras, USB Ethernet, serial adapters and available Thunderbolt associations. Support depends on drivers and the metadata supplied by macOS. [Hardware field guide](docs/live.md)
+- **Measurements** separate the USB connection, Ethernet negotiation and actual interface byte rates. A power request is a descriptor. Queue drops and errors are local counters. None of these readings measures live USB wattage or end-to-end packet loss.
+- **Navigation** uses ⌥⌘1 through ⌥⌘5 for Devices, Network, Security, Environments and Timeline. Press ⌘F for search where available, ⌘I for the inspector, ⌘, for Settings and ⌘Q to quit. The menu bar remains available when the window closes. Travel mode, notifications, review counts and login startup are optional.
+- **Controllers** are opt-in. Choose a provider, save a scoped read-only credential in Keychain, select **Read inventory**, inspect the returned data and choose **Open in Topology**. Verify the client before attaching it to your Mac. The adapters were tested against offline fixtures. Real versions, permissions and API availability vary.
+
+## Privacy and safety
+
+Passive monitoring reads local OS metadata. PortPilot does not collect keystrokes, inspect volume contents, intercept packets, scan subnets, enforce device policy or upload inventory in the background. Optional Bonjour uses local discovery. Controller reads contact the configured service over HTTPS on request. Safe eject requires explicit confirmation and a uniquely identified removable volume.
+
+History is **local plaintext** under `~/Library/Application Support/PortPilot/`. Observations can include paths through the hardware tree, device names, IP addresses, DNS, selected infrastructure reports, service names and notes. Keychain holds the matching key and configured credentials. Saved baselines and environments are retained until deleted. **Settings → Delete history** clears local history and saved versions. Remove controller credentials separately with **Forget**. Review reports and diagrams before sharing them. Even redacted relationships and timestamps can identify a setup.
+
+Identifiers can be copied. Approval records a preference and cannot establish authenticity, stop keystrokes or certify a device. [Data storage and architecture](docs/architecture.md) · [Report a security issue privately](SECURITY.md)
+
+## Troubleshooting and removal
+
+| Symptom | What to try |
+| --- | --- |
+| Compiler or SDK missing | Run `xcode-select --install`, finish Apple's installer, then rerun setup in a native Apple Silicon terminal. |
+| Downloaded app will not launch | Build from trusted source locally. Keep Gatekeeper enabled. The ZIP has no Developer ID signature or notarization ticket. |
+| Empty inventory or short map | Connect an external device, refresh and check its driver. Select the active interface. Choose **Add source** for upstream switch information. |
+| Bonjour empty or denied | Check Local Network access in System Settings, then start a new browse. Some networks restrict multicast. |
+| Missing controller data | Check the HTTPS origin, trusted certificate, provider version, read scope and token expiration. Try a current JSON map. |
+| Keychain or history warning | Unlock the login keychain, check local storage and relaunch. Back up unreadable files privately before attempting recovery. |
+
+To uninstall, turn off login startup, forget saved controller profiles, quit and move the app to the Trash. Remove the checkout if no longer needed. To erase remaining data, remove the PortPilot Application Support folder, the `com.jpcc0.PortPilot` preferences and the matching Keychain item named `local-matching` for that service. Separately remove exported copies you created.
+
+## Build and contribute
 
 ```sh
-./scripts/test                 # synthetic suite
-./scripts/test --live-check    # also compare local OS metadata
-./scripts/media                # regenerate the simulated captures
-./scripts/package              # verified ZIP and checksum in dist/
+./scripts/test
+./scripts/test --live-check
+PORTPILOT_VERIFY_LAUNCH=1 ./scripts/setup
+./scripts/media
+./scripts/package
 ```
+
+The local package and SHA-256 file go to `dist/`. [Build, manual Actions packaging and signing](docs/build.md) · [Verification checklist](docs/verification.md) · [Synthetic fixture](Tests/Fixtures/portpilot.events.ndjson)
 
 ```mermaid
 flowchart LR
-  A[IOKit and Disk Arbitration] --> B[Settled snapshot]
-  D[Desk dock fixture] --> C[Match and reconcile]
-  B --> C
-  C --> E[Local journal]
-  E --> F[Compare with saved revision]
-  F --> G[Window and menu]
-  E --> H[User-selected export]
-  N[Mac network settings] --> R[Network comparison]
-  M[Optional service and switch evidence] --> R
-  R --> G
+  USB[IOKit and Disk Arbitration] --> J[Accessory journal]
+  OS[Interface settings and counters] --> N[Network snapshots]
+  MAP[Optional reports and providers] --> N
+  J --> R[Comparison and incident history]
+  N --> R
+  R --> UI[SwiftUI workspaces and menu bar]
+  UI --> E[User-selected local exports]
 ```
 
-See the [architecture](docs/architecture.md), [manual checks](docs/verification.md) and [CI, packaging and notarization guide](docs/build.md).
-
-## Uninstall
-
-Turn off launch at login, delete network baselines and accessory history if desired, then quit PortPilot. Remove the app and any copies you made. Remove `~/Library/Application Support/PortPilot` to erase remaining local history. To remove preferences, run `defaults delete com.jpcc0.PortPilot` after quitting. In Keychain Access, remove only the `com.jpcc0.PortPilot` item for `local-matching`. Separately delete any exports you saved. Build outputs live in this checkout’s `.build/` and `dist/`.
+**Roadmap** — broaden physical dock and switch testing, validate more controller versions, and prepare a Developer ID signed and notarized distribution path. [Report reproducible issues](https://github.com/jpcc0/PortPilot/issues) with synthetic examples and your macOS version. Keep real inventory and credentials private.

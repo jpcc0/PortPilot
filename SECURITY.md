@@ -5,3 +5,7 @@ Use [GitHub private vulnerability reporting](https://github.com/jpcc0/PortPilot/
 Include the affected commit, macOS and SDK versions, impact, and minimal steps using synthetic descriptors. Never attach real inventory, private reports, credentials, unredacted serials, signing material or the history file. Report suspected leaks from exports, mistaken approval inheritance and unexpected eject behavior privately.
 
 PortPilot observes OS metadata. Local approval cannot authenticate an accessory or enforce an access policy. Treat all supplied names, classes and serials as untrusted. Disconnect suspect equipment when safe to do so and follow your organization's incident process.
+
+Controller access is optional. Use a least-privilege read-only token or account for a service you are authorized to access. A provider credential is saved with its HTTPS destination in Keychain. Requests run only on an explicit read. Do not upload response bodies, certificate material, full client identifiers, names, addresses or exports when reporting a problem. If a credential was exposed, revoke it with the provider and remove the corresponding local Keychain profile.
+
+The local journals can include IP and DNS configuration, service names, infrastructure, annotations and attachment history. Treat them as private. Controller reports, LLDP and Bonjour data can be incomplete or stale. A missing advertisement or a familiar identifier cannot establish security. See [provider boundaries](docs/providers.md) and [report redaction](docs/reports.md).

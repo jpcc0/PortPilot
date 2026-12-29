@@ -12,18 +12,20 @@ The project uses Apple frameworks and ships no package dependencies. There is no
 | --- | --- |
 | `./scripts/build` | Build and verify `.build/PortPilot.app` without opening it. |
 | `./scripts/setup` | Build and open the app. Quit a running copy before testing updates. |
+| `./scripts/setup --install` | Copy the verified app into `~/Applications` and open it. The Finder entry point `Install.command` runs the same command. Existing copies are left untouched. |
+| `./scripts/demo --network` | Launch directly into the interactive lab. |
 | `./scripts/demo` | Build and open a separate instance with simulated devices. |
 | `./scripts/test` | Compile and run the test executable with synthetic data. |
-| `./scripts/test --live-check` | Include a local, read-only inventory check. |
+| `./scripts/test --live-check` | Compare OS and app inventory, sample local counters, and test observer lifetimes and controlled pause/resume. |
 | `./scripts/media` | Run the demo capture in a logged-in desktop session. Review changes to `docs/media` before committing. |
 | `./scripts/build release` | Optimize and verify `.build/release/PortPilot.app`. |
 | `./scripts/package` | Rebuild the release, archive it, extract a copy, verify the signature, run its smoke check and write a SHA-256 checksum. |
 
-Use `(cd dist && shasum -a 256 -c PortPilot-1.0.0-macOS-arm64.zip.sha256)` to check the local ZIP. The version comes from [Info.plist](../Resources/Info.plist). Before a version bump, update both the marketing version and the integer build number.
+Use `(cd dist && shasum -a 256 -c PortPilot-1.2.0-macOS-arm64.zip.sha256)` to check the local ZIP. The version comes from [Info.plist](../Resources/Info.plist). Before a version bump, update both the marketing version and the integer build number.
 
 ## GitHub Actions
 
-[macOS CI](../.github/workflows/ci.yml) builds and tests pull requests and pushes to main. For a downloadable artifact, open **Actions → Package PortPilot → Run workflow** and select a trusted revision. Download **PortPilot-macOS-arm64** from the completed run and unpack the outer archive to obtain the ZIP and checksum. The [packaging job](../.github/workflows/package.yml) has read-only repository access. It does not publish a GitHub release. Both jobs use [GitHub's macOS arm64 runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) and pin [checkout](https://github.com/actions/checkout/releases/tag/v7.0.1) and [upload-artifact](https://github.com/actions/upload-artifact/releases/tag/v7.0.2) by commit.
+[macOS CI](../.github/workflows/ci.yml) builds and tests pull requests and pushes to main or codex/network-topology. For a downloadable artifact, open **Actions → Package PortPilot → Run workflow** and select a trusted revision. Download **PortPilot-macOS-arm64** from the completed run and unpack the outer archive to obtain the ZIP and checksum. The [packaging job](../.github/workflows/package.yml) has read-only repository access. It does not publish a GitHub release. Both jobs use [GitHub's macOS arm64 runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) and pin [checkout](https://github.com/actions/checkout/releases/tag/v7.0.1) and [upload-artifact](https://github.com/actions/upload-artifact/releases/tag/v7.0.2) by commit.
 
 ## Signing for distribution
 
