@@ -1,0 +1,170 @@
+import AppKit
+import SwiftUI
+import UserNotifications
+
+#if !TESTING
+@main
+struct PortPilot {
+    static func main() {
+        if CommandLine.arguments.contains("--smoke") {
+            let snapshot = DeskDemo.completed()
+            guard let root = snapshot.live.first, snapshot.live.count == 4,
+                  snapshot.findings(for: root.id).contains(where: { $0.title == "New keyboard interface" }),
+                  snapshot.revisions.count == 1 else { exit(1) }
+            print("Packaged demo and comparison smoke passed")
+            return
+        }
+        let app = NSApplication.shared
+        let delegate = PilotDelegate()
+        app.setActivationPolicy(.regular)
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}
+#endif
+
+final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    let model = Pilot()
+    let popover = NSPopover()
+    var status: NSStatusItem?
+    var window: NSWindow!
+    var settings: NSWindow?
+    var observers: [NSObjectProtocol] = []
+    var capture = false
+    func applicationDidFinishLaunching(_ note: Notification) {
+        let args = CommandLine.arguments
+        capture = args.contains("--capture")
+        let measure = args.contains("--idle-check")
+        let launchCheck = args.contains("--verify-launch")
+        model.showWindow = { [weak self] in self?.open() }
+        model.openSettings = { [weak self] in self?.preferences() }
+        model.statusUpdate = { [weak self] in self?.updateStatus() }
+        makeMenu()
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1140, height: 735), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.title = "PortPilot"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isReleasedWhenClosed = false
+        window.minSize = NSSize(width: 820, height: 545)
+        window.contentView = NSHostingView(rootView: PilotWindow(app: model).tint(.blue))
+        if capture, let screen = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
+            window.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - 570, y: screen.visibleFrame.midY - 367))
+        } else { window.center() }
+        if !capture {
+            status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+            status?.button?.image = portGlyph()
+            status?.button?.imagePosition = .imageLeading
+            status?.button?.target = self
+            status?.button?.action = #selector(togglePopover)
+            status?.button?.toolTip = "PortPilot"
+            popover.behavior = .transient
+            popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            popover.contentViewController = NSHostingController(rootView: QuickView(app: model))
+            let center = NSWorkspace.shared.notificationCenter
+            observers.append(center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.model.gap("Mac went to sleep")
+            })
+            observers.append(center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.model.refresh()
+            })
+            UNUserNotificationCenter.current().delegate = self
+        }
+        model.start(demonstration: capture || args.contains("--demo"), temporary: capture || measure || launchCheck)
+        open()
+        if capture {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                do {
+                    try Media.run(self)
+                    exit(0)
+                } catch {
+                    fputs("Capture failed: \(error)\n", stderr)
+                    exit(1)
+                }
+            }
+        }
+        if launchCheck {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                guard self.window.isVisible, !self.model.loading, self.model.problem == nil else { exit(1) }
+                print("Verified PortPilot " + (self.model.demo ? "demo" : "live") + " window")
+                NSApp.terminate(nil)
+            }
+        }
+        if measure {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                guard !self.model.loading, self.model.problem == nil else { print("Live monitor unavailable"); exit(1) }
+                self.window.close()
+                print("Live monitor ready, window closed")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 28) { NSApp.terminate(nil) }
+        }
+    }
+    func applicationWillTerminate(_ note: Notification) {
+        model.stop()
+        for observer in observers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        if let item = status { NSStatusBar.system.removeStatusItem(item) }
+    }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        let value = response.notification.request.content.userInfo["record"] as? String
+        DispatchQueue.main.async {
+            self.model.navigate(value.flatMap(UUID.init(uuidString:)), to: .changes)
+            completionHandler()
+        }
+    }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner])
+    }
+    func updateStatus() {
+        let count = model.showCount ? model.reviewRoots.count : 0
+        status?.button?.title = count > 0 ? " \(count)" : ""
+        status?.button?.setAccessibilityLabel("PortPilot, \(count) connections for review")
+    }
+    @objc func togglePopover() {
+        if popover.isShown { popover.performClose(nil) }
+        else if let button = status?.button { popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY) }
+    }
+    @objc func open() {
+        popover.performClose(nil)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+    @objc func preferences() {
+        popover.performClose(nil)
+        if settings == nil {
+            let view = NSHostingController(rootView: SettingsView(app: model))
+            settings = NSWindow(contentViewController: view)
+            settings?.title = "PortPilot Settings"
+            settings?.styleMask = [.titled, .closable]
+            settings?.isReleasedWhenClosed = false
+            settings?.center()
+        }
+        settings?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        open()
+        return true
+    }
+    func makeMenu() {
+        let bar = NSMenu()
+        func section(_ name: String) -> NSMenu {
+            let menu = NSMenu(title: name)
+            bar.addItem(withTitle: name, action: nil, keyEquivalent: "").submenu = menu
+            return menu
+        }
+        let app = section("PortPilot")
+        app.addItem(withTitle: "About PortPilot", action: #selector(NSApp.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(withTitle: "Settings…", action: #selector(preferences), keyEquivalent: ",").target = self
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide PortPilot", action: #selector(NSApp.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "Quit PortPilot", action: #selector(NSApp.terminate(_:)), keyEquivalent: "q")
+        let edit = section("Edit")
+        for (title, action, key) in [("Undo","undo:","z"), ("Cut","cut:","x"), ("Copy","copy:","c"), ("Paste","paste:","v"), ("Select All","selectAll:","a")] {
+            edit.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
+        }
+        let windows = section("Window")
+        windows.addItem(withTitle: "Show PortPilot", action: #selector(open), keyEquivalent: "1").target = self
+        windows.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        NSApp.mainMenu = bar
+    }
+}

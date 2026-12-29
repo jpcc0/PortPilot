@@ -2,4 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ./scripts/build
+if [[ "${PORTPILOT_VERIFY_LAUNCH:-}" == 1 ]]; then
+    log=$(mktemp .build/launch.XXXXXXXX)
+    open -n -W --stdout "$PWD/$log" .build/PortPilot.app --args --verify-launch --demo
+    grep -F "Verified PortPilot demo window" "$log"
+    exit
+fi
 open -n .build/PortPilot.app --args --demo

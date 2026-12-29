@@ -2,6 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ./scripts/build
+if [[ "${PORTPILOT_VERIFY_LAUNCH:-}" == 1 ]]; then
+    log=$(mktemp .build/launch.XXXXXXXX)
+    open -n -W --stdout "$PWD/$log" .build/PortPilot.app --args --verify-launch
+    grep -F "Verified PortPilot live window" "$log"
+    exit
+fi
 open .build/PortPilot.app || {
     echo 'Launch failed. Sign in to a macOS desktop and open .build/PortPilot.app from Finder.' >&2
     exit 1

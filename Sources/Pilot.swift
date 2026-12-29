@@ -1,0 +1,391 @@
+import SwiftUI
+import CryptoKit
+import UserNotifications
+
+enum Pane: String, CaseIterable { case overview = "Overview", changes = "Changes", check = "Port check", history = "History" }
+enum Dialog: String, Identifiable {
+    case approve, alias, port, report, blackbox, clear, forget, revoke, eject
+    var id: String { rawValue }
+}
+
+final class Pilot: ObservableObject {
+    @Published var journal = Journal()
+    @Published var selection: UUID? { didSet {
+        if oldValue != selection { chosen = nil; reveal = false; pane = .overview }
+    }}
+    @Published var demo = false
+    @Published var step = 0
+    @Published var pane: Pane = .overview
+    @Published var inspector = true
+    @Published var table = false
+    @Published var search = ""
+    @Published var chosen: UUID?
+    @Published var dialog: Dialog?
+    @Published var reveal = false
+    @Published var message: String?
+    @Published var problem: String?
+    @Published var warning: String?
+    @Published var loading = false
+    @Published var draft = ""
+    @Published var ejecting = false
+    private(set) var ejectTarget: Device?
+    private var approving: [Device] = []
+    weak var seeChangesButton: NSButton?
+    @Published var reference: Revision?
+    @Published var unplugged = false
+    @Published var replugged: UUID?
+    @Published var showInternal = false
+    @Published var showCount = true
+    @Published var retention = 90
+    @Published var notify = false
+    @Published var rootsClosed = Set<String>()
+    @Published var expanded = Set<UUID>()
+    @Published var closed = Set<UUID>()
+    private var serials = [String: String]()
+    private var monitor: Inventory?
+    private var key: SymmetricKey?
+    private var store: LocalStore?
+    private var gate = ReviewGate()
+    private var transient = false
+    private var lastDevices = [Device]()
+    private var previousSelection: UUID?
+    private var timer: Timer?
+    var statusUpdate: (() -> Void)?
+    var openSettings: (() -> Void)?
+    var showWindow: (() -> Void)?
+    var selected: Record? { journal.record(selection) }
+    var revision: Revision? {
+        guard let id = selection else { return nil }
+        return journal.revisions.first { $0.id == chosen } ?? journal.baseline(id)
+    }
+    var changes: [Finding] {
+        guard let id = selection else { return [] }
+        return journal.findings(for: id, against: chosen == nil ? nil : revision)
+    }
+    var reviewRoots: [Record] {
+        journal.live.filter { r in r.parent == nil && journal.findings(for: r.id).contains(where: { $0.actionable }) }
+    }
+    var time: Date { demo ? journal.now : Date() }
+    var serial: String? { selected.flatMap { serials[$0.device.token] } }
+    var path: [UUID] {
+        var result: [UUID] = []
+        var current = selected
+        while let r = current, !result.contains(r.id) {
+            result.insert(r.id, at: 0)
+            current = journal.record(r.parent)
+        }
+        return result
+    }
+    var filtered: [Record] {
+        let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return journal.live }
+        return journal.live.filter { r in
+            let d = r.device
+            let fields = [r.name, d.name, d.vendor, d.path, d.functions, d.transport, d.controller,
+                          journal.labels[d.path] ?? "", d.hexIDs] + d.ports + d.interfaces + d.networks + d.kinds.map(\.rawValue)
+            return fields.joined(separator: " ").localizedCaseInsensitiveContains(q)
+        }
+    }
+
+    func start(demonstration: Bool, temporary: Bool = false) {
+        transient = temporary
+        if !temporary {
+            let prefs = UserDefaults.standard
+            prefs.register(defaults: ["count": true, "retention": 90])
+            showInternal = prefs.bool(forKey: "internal")
+            showCount = prefs.bool(forKey: "count")
+            retention = prefs.integer(forKey: "retention")
+            notify = prefs.bool(forKey: "notifications")
+        }
+        if demonstration { sample() } else { live() }
+    }
+    func settings() {
+        guard !transient else { return }
+        let prefs = UserDefaults.standard
+        prefs.set(showInternal, forKey: "internal")
+        prefs.set(showCount, forKey: "count")
+        prefs.set(retention, forKey: "retention")
+        prefs.set(notify, forKey: "notifications")
+        statusUpdate?()
+        if !demo && !loading && problem == nil { reconcile(lastDevices) }
+    }
+    func requestNotifications(_ enabled: Bool) {
+        if !enabled { notify = false; settings(); return }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] allowed, _ in
+            DispatchQueue.main.async {
+                self?.notify = allowed
+                self?.settings()
+                if !allowed { self?.warning = "Notifications denied. Allow PortPilot in System Settings → Notifications." }
+            }
+        }
+    }
+    func live() {
+        reset()
+        demo = false
+        loading = true
+        if !transient {
+            do {
+                let destination = try LocalStore.userStore()
+                journal = try destination.read()
+                store = destination
+                if !journal.records.isEmpty { journal.gap(at: Date(), reason: "Monitoring resumed after time away") }
+            } catch { warning = "History could not be loaded. Original preserved. Using memory only." }
+            key = LocalStore.installKey()
+            if key == nil { warning = "Keychain unavailable. Serial matching is off. Unlock your keychain and relaunch." }
+        }
+        monitor = Inventory()
+        monitor?.start { [weak self] result in
+            guard let self = self else { return }
+            self.loading = false
+            switch result {
+            case .success(let devices):
+                self.problem = nil
+                self.lastDevices = devices
+                self.reconcile(devices)
+            case .failure(let error):
+                self.problem = error.localizedDescription
+                self.gap("Inventory unavailable")
+            }
+        }
+    }
+    func stop() {
+        monitor?.stop()
+        monitor = nil
+        timer?.invalidate()
+    }
+    func gap(_ reason: String) {
+        guard !demo else { return }
+        journal.gap(at: Date(), reason: reason)
+        save()
+    }
+    func refresh() {
+        if !demo { loading = true; monitor?.refresh() }
+    }
+    private func reconcile(_ devices: [Device]) {
+        let visible = devices.filter { showInternal || !$0.internalDevice }
+        serials = [:]
+        for d in visible { if let value = d.serial { serials[d.token] = clean(value) } }
+        journal.observe(visible, at: Date(), key: key)
+        if selected == nil {
+            let previous = previousSelection.flatMap { journal.record($0) }
+            select(previous?.connected == true ? previous : journal.live.first { $0.parent == nil })
+        }
+        updated()
+    }
+    private func updated() {
+        if let base = reference, let first = base.records.first(where: { $0.id == base.root }) {
+            if journal.record(first.id)?.connected != true ||
+                journal.events.contains(where: { $0.recordID == first.id && $0.action == .disconnected && $0.utc > base.date }) {
+                unplugged = true
+            }
+            if unplugged {
+                let candidates = journal.live.filter { $0.device.fingerprint == first.device.fingerprint && $0.device.digest == first.device.digest }
+                replugged = candidates.count == 1 ? candidates[0].id : nil
+            }
+        }
+        let alerts = gate.alerts(journal)
+        if !demo && !transient && notify {
+            for id in alerts {
+                let content = UNMutableNotificationContent()
+                content.title = "Review an accessory"
+                content.body = "Open PortPilot to check the observed connection."
+                content.userInfo = ["record": id.uuidString]
+                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id.uuidString, content: content, trigger: nil))
+            }
+        }
+        save()
+    }
+    private func reset() {
+        stop()
+        store = nil
+        key = nil
+        lastDevices = []
+        serials = [:]
+        journal = Journal()
+        reference = nil
+        selectedReset()
+        message = nil; problem = nil; warning = nil; loading = false
+        gate = ReviewGate()
+        search = ""; table = false; closed = []; expanded = []; rootsClosed = []
+    }
+    func selectedReset() {
+        selection = nil
+        pane = .overview
+        chosen = nil
+        unplugged = false; replugged = nil
+    }
+    func sample() {
+        if !demo { previousSelection = selection }
+        ejectTarget = nil; approving = []
+        reset()
+        demo = true
+        step = 0
+        DeskDemo.advance(&journal, to: 0)
+        select(journal.live.first)
+        statusUpdate?()
+    }
+    var nextTitle: String {
+        switch step {
+        case 0: return "Save baseline"
+        case 10: return "Simulate changes"
+        case 30: return "Disconnect serial"
+        case 42: return "Reconnect serial"
+        default: return "Restart sample"
+        }
+    }
+    func advance() {
+        switch step {
+        case 0: step = 10
+        case 10: step = 30
+        case 30: step = 42
+        case 42: step = 45
+        default: sample(); return
+        }
+        DeskDemo.advance(&journal, to: step)
+        if step <= 30 { select(journal.live.first { $0.parent == nil }); pane = .overview }
+        updated()
+    }
+    func select(_ record: Record?) {
+        selection = record?.id
+        if let r = record {
+            rootsClosed.remove(r.device.controller)
+            for id in path.dropLast() { closed.remove(id) }
+        }
+    }
+    func navigate(_ id: UUID?, to destination: Pane = .overview) {
+        showWindow?()
+        table = false
+        search = ""
+        if let r = journal.record(id) { select(r) }
+        pane = destination
+    }
+    func save() {
+        if !demo {
+            if retention > 0 { journal.trim(before: Date().addingTimeInterval(-Double(retention)*86400)) }
+            do { try store?.write(journal) }
+            catch { warning = "Could not save history. Check available space and folder permissions." }
+        }
+        statusUpdate?()
+    }
+    func toast(_ text: String) {
+        timer?.invalidate()
+        message = text
+        timer = .scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in self?.message = nil }
+    }
+    func copy(_ port: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(port, forType: .string)
+        toast("Serial path copied")
+    }
+    func toggleTravel() {
+        if let start = journal.travel {
+            let events = journal.events.filter { $0.utc >= start }
+            let new = journal.records.filter { $0.first > start }.count
+            journal.travel = nil
+            message = "Travel summary · \(new) first seen · \(events.filter { $0.action == .interfaces_changed }.count) interface changes"
+        } else { journal.travel = time }
+        updated()
+    }
+    func beginCheck() {
+        guard let r = selected else { return }
+        reference = Revision(name: "Test A", date: time, root: r.id, records: journal.branch(r.id))
+        unplugged = false; replugged = nil
+        pane = .check
+    }
+    func reviewLater() {
+        guard let index = journal.records.firstIndex(where: { $0.id == selection }) else { return }
+        journal.records[index].review = true
+        journal.events.append(Event(utc: time, action: .review, recordID: selection))
+        toast("Kept under review. The approved version is unchanged.")
+        save()
+    }
+    func mute() {
+        guard let i = journal.records.firstIndex(where: { $0.id == selection }) else { return }
+        let until = journal.records[i].mutedUntil ?? .distantPast
+        journal.records[i].mutedUntil = until > time ? nil : time.addingTimeInterval(3600)
+        save()
+    }
+    func present(_ sheet: Dialog) {
+        guard let record = selected else { if sheet == .clear || sheet == .report || sheet == .blackbox { dialog = sheet }; return }
+        switch sheet {
+        case .eject:
+            guard !demo, !ejecting, problem == nil, record.connected, Eject.eligible(record.device) else { return }
+            ejectTarget = record.device
+        case .approve:
+            approving = journal.branch(record.id).map(\.device)
+            draft = journal.baseline(record.id)?.name ?? record.name
+        case .alias: draft = record.alias
+        case .port: draft = journal.labels[record.device.path] ?? ""
+        default: draft = ""
+        }
+        dialog = sheet
+    }
+    func confirm(_ action: Dialog) {
+        dialog = nil
+        let label = clean(draft, limit: 60)
+        if action == .clear {
+            journal = Journal()
+            selectedReset()
+            if demo { sample() } else { reconcile(lastDevices) }
+            return
+        }
+        guard let r = selected else { return }
+        switch action {
+        case .eject:
+            guard !demo, !ejecting, problem == nil, r.connected, let target = ejectTarget,
+                  r.device.token == target.token else { toast("Connection changed. Check the volume again."); return }
+            ejectTarget = nil
+            ejecting = true
+            Eject.perform(device: target) { [weak self] result in
+                guard let self = self else { return }
+                self.ejecting = false
+                if self.demo { return }
+                switch result {
+                case .success: self.toast("Volume ejected")
+                case .failure(let error): self.warning = error.localizedDescription
+                }
+                self.refresh()
+            }
+            return
+        case .approve:
+            guard problem == nil, r.connected, approving == journal.branch(r.id).map(\.device) else {
+                toast("Connection changed. Check the current functions before approving.")
+                return
+            }
+            if demo && step == 0 && r.parent == nil { step = 10 }
+            journal.approve(r.id, name: label, at: demo ? DeskDemo.clock(step) : time)
+            chosen = nil
+            pane = .overview
+        case .alias:
+            if let i = journal.records.firstIndex(where: { $0.id == selection }) { journal.records[i].alias = label }
+        case .port:
+            journal.labels[r.device.path] = label.isEmpty ? nil : label
+            reference = nil
+        case .forget:
+            journal.forget(r.id)
+            selection = nil
+            if demo { journal.observe(DeskDemo.devices(step), at: time); select(journal.live.first) }
+            else { reconcile(lastDevices) }
+        case .revoke: journal.revoke(r.id, at: time); chosen = nil
+        default: break
+        }
+        save()
+    }
+}
+
+extension Device {
+    var hexIDs: String {
+        [vid, pid].map { $0.map { String(format: "0x%04X", $0) } ?? "—" }.joined(separator: " / ")
+    }
+    var symbol: String {
+        if kinds.contains(.hub) { return "rectangle.connected.to.line.below" }
+        if kinds.contains(.storage) { return "externaldrive" }
+        if keyboard { return "keyboard" }
+        if kinds.contains(.network) { return "network" }
+        if kinds.contains(.serial) { return "terminal" }
+        if kinds.contains(.camera) { return "video" }
+        if kinds.contains(.audio) { return "hifispeaker" }
+        if kinds.contains(.hid) { return "computermouse" }
+        return "cable.connector"
+    }
+}
