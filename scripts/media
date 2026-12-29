@@ -3,4 +3,5 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ./scripts/build
 mkdir -p docs/media
-exec .build/PortPilot.app/Contents/MacOS/PortPilot --capture
+.build/PortPilot.app/Contents/MacOS/PortPilot --capture
+TMPDIR="$PWD/.build/tmp" xcrun swift -module-cache-path "$PWD/.build/cache" scripts/VerifyMedia.swift
