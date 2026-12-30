@@ -2,27 +2,51 @@
 
 # PortPilot
 
-See which connection your Mac is using, follow it through a dock or switch, and find what changed since it last worked.
+PortPilot shows what’s connected to your Mac, keeps local readings up to date and helps you find what changed since your setup last worked.
 
-![The sample Mac moves from port 07 at 1 Gb/s to port 14 at 100 Mb/s, compares the two readings, and verifies a recovery](docs/media/portpilot.gif)
+![In the simulated lab, Ethernet drops from 1 Gb/s to 100 Mb/s, the Mac moves to port 14, and a fresh check verifies recovery](docs/media/portpilot.gif)
 
-[Explore the PortPilot guide](https://jpcc0.github.io/PortPilot/) · [Try the sample lab](https://jpcc0.github.io/PortPilot/#lab) · [Keyboard shortcuts](https://jpcc0.github.io/PortPilot/#shortcuts)
+[Illustrated guide](https://jpcc0.github.io/PortPilot/) · [Automatic checks](https://jpcc0.github.io/PortPilot/#monitor) · [Sample lab](https://jpcc0.github.io/PortPilot/#lab) · [Keyboard shortcuts](https://jpcc0.github.io/PortPilot/#shortcuts)
 
-## Run it on your Mac
+## Install on your Mac
 
-**PortPilot 1.3.0** runs on Apple Silicon Macs with macOS 13 or later. Local verification used macOS 26.5. With [Apple Command Line Tools](https://developer.apple.com/xcode/resources/) installed, run the following in Terminal.
+**PortPilot 1.4.0** targets macOS 13 or later on Apple Silicon. Tested locally on macOS 26.5. Install [Apple Command Line Tools](https://developer.apple.com/xcode/resources/) with `xcode-select --install` if needed. Then run these commands in Terminal.
 
 ```sh
 git clone https://github.com/jpcc0/PortPilot.git
 cd PortPilot
-./scripts/setup
+./scripts/setup --install
 ```
 
-Already in this checkout? Run **`./scripts/setup`**. It builds, verifies and opens the app locally. No account, admin password, package manager or full Xcode installation is needed.
+PortPilot builds locally, verifies the app, installs it in your user Applications folder and opens **Connection**. No account, admin password or package manager is needed. For your next launch, open **PortPilot** in Spotlight or run `open ~/Applications/PortPilot.app`.
 
-- **Keep a copy in Applications** with `./scripts/setup --install`. An existing copy stays in place.
-- **Upgrade an older local installation** by quitting that copy, reviewing the updated source and running `./scripts/setup --upgrade`. [Version checks, rollback and signing](docs/build.md)
-- **Testing a build artifact?** The manual [packaging workflow](.github/workflows/package.yml) produces a ZIP and SHA-256 file. The default build is ad hoc signed. There is no public or notarized release of this version. Keep Gatekeeper enabled.
+- **Start at sign-in** by choosing **PortPilot → Settings → Open PortPilot at login**. For a fresh install, you can use `./scripts/setup --install --login` as the third command above. If macOS requests approval, follow the Login Items link in Settings.
+- **Run from the checkout** with `./scripts/setup`. Login startup needs the installed copy.
+- **Upgrade** by quitting the installed app, reviewing the updated checkout and running `./scripts/setup --upgrade`. The installer never silently replaces an existing copy. [Build, signing and rollback](docs/build.md)
+- **Build artifacts** are available through the manual [packaging workflow](.github/workflows/package.yml). Local builds are ad hoc signed. There’s no notarized download for this version. Keep Gatekeeper enabled.
+
+## Keep readings current
+
+Close the window and use the port icon in the menu bar. **Quit** stops monitoring. Open **Settings → Refresh this Mac** to choose 15 seconds, 30 seconds (default), 1 minute or 5 minutes.
+
+| Source | When it updates |
+| --- | --- |
+| Devices and local network | On changes, on wake and on a timer while PortPilot runs. Returning to the app or opening the menu checks older readings. Choose **Refresh now** to request both local sources. |
+| Traffic | The foreground Connection view samples the selected interface each second. [Replay](docs/replay.md) is a separate, opt-in rolling recording. |
+| Switches and optional services | Read a configured source, reload a report or request an LLDP reading. Local refreshes never sign in to controllers. Reports over 15 minutes old drop out of current comparisons. |
+
+Click **Auto · 30s** in the sidebar to inspect the last successful checks. A missed local check preserves the last known facts and retries automatically. A stale value can’t confirm recovery. In **Saved** you are viewing a dated reference, even while current readings update.
+
+<img src="docs/media/settings.png" width="480" alt="Sample Settings show the login control, a 30-second refresh interval, notifications and retention">
+
+<details>
+<summary>Watch a missed check and recovery in the sample lab</summary>
+
+![A simulated missed check leaves the saved reference intact. A retry reveals a changed port and speed before a fresh reading verifies recovery.](docs/media/fresh.gif)
+
+Choose **Try sample lab → Simulate → Miss a network check**, then **Retry sample check**. [How checks and expiry work](docs/monitoring.md)
+
+</details>
 
 ## Try the two-minute lab
 
@@ -47,7 +71,7 @@ Run **`./scripts/demo --network`** or click **Try sample lab**. All screenshots 
 
 ## Use real equipment
 
-Choose **Use this Mac**. Start with the default route and local address. **Save this setup** records a reference for the current environment. Save another version to keep the old one, or select a previous version under **Saved versions**. A suggested match needs your decision. Approval records what you expect and cannot certify the identity or safety of a device.
+Live monitoring starts when you open the app. If you’re in the lab, choose **Use this Mac**. Start with the default route and local address. **Save this setup** records a reference for the current environment. Save another version to keep the old one, or select a previous version under **Saved versions**. A suggested match needs your decision. Approval records what you expect and cannot certify the identity or safety of a device.
 
 | What you have | What you can learn |
 | --- | --- |
@@ -138,12 +162,14 @@ The monitor uses macOS metadata and local counters. No telemetry service, packet
 
 History, addresses, device names, environment notes and saved reports are private **plaintext** in `~/Library/Application Support/PortPilot/`. Keychain stores the local matching key and optional profiles. Settings controls retention and history deletion. Saved references remain until deleted. Closing the window leaves the menu bar monitor running. **Quit** stops it.
 
-To uninstall, turn off login startup, forget controller profiles, quit and move the app to the Trash. Delete the checkout if unneeded. For full data removal, remove the [local history folder](docs/network.md#what-stays-on-this-mac), PortPilot preferences, its `com.jpcc0.PortPilot` Keychain item named `local-matching`, and any exports you saved.
+To uninstall, turn off **Open PortPilot at login**, forget controller profiles, quit and move the app to the Trash. Delete the checkout if unneeded. For full data removal, remove the [local history folder](docs/network.md#what-stays-on-this-mac), PortPilot preferences, its `com.jpcc0.PortPilot` Keychain item named `local-matching`, and any exports you saved.
 
 ## Troubleshooting
 
 | Symptom | Next check |
 | --- | --- |
+| Login switch unavailable | Open the copy in Applications and exit sample mode. If approval is pending, review Login Items in System Settings. |
+| Check missed | Click the sidebar status to identify the source. Run **Refresh now** or read the expired controller report again. |
 | Compiler or SDK missing | Run `xcode-select --install`, finish Apple's installer, then retry in a native Apple Silicon terminal. |
 | Switch port unknown | Confirm the active interface, report age and source scope. A client list alone is insufficient. |
 | Device missing | Check **Devices**, internal accessory visibility and hardware permission messages. Refresh after resolving access. |
@@ -171,6 +197,7 @@ flowchart LR
 ./scripts/build release
 .build/release/PortPilot.app/Contents/MacOS/PortPilot --smoke
 ./scripts/media
+./scripts/media --check
 ./scripts/package
 ```
 

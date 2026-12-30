@@ -23,7 +23,7 @@ Open **Topology** in the sidebar or **Workspace → Network** (⌥⌘2). Use the
 
 **Interface** shows available IPv4 and IPv6 settings, negotiated media, masked MAC address, service priority, DNS source, DHCP and local security indicators. [Activity](telemetry.md) measures traffic using aggregate counters. Enable [replay](replay.md) before troubleshooting if you want a local history of the next interruption. Traffic, USB bus rate and Ethernet negotiation are separate readings.
 
-Live mode keeps observing local configuration while other workspaces are open. Changes trigger a refresh. The foreground window also refreshes every 15 seconds, with a timer fallback if the change observer is unavailable. Press ⌘R in the live network view for a manual refresh. Failed reads can leave historical values visible. Changing links, a new environment or a sleep gap can invalidate optional sources.
+Live mode keeps observing local configuration while other workspaces are open. Changes trigger a refresh. A shared [local check](monitoring.md) also runs every 30 seconds by default, including when the window is closed. Press ⌘R in the live network view for a manual refresh. Failed reads can leave historical values visible. Changing links, a new environment or a sleep gap can invalidate optional sources.
 
 ## Find a port
 

@@ -12,7 +12,8 @@ The project uses Apple frameworks and ships no package dependencies. There is no
 | --- | --- |
 | `./scripts/build` | Build and verify `.build/PortPilot.app` without opening it. |
 | `./scripts/setup` | Build and open the app. Quit a running copy before testing updates. |
-| `./scripts/setup --install` | Copy the verified app into `~/Applications` and open it. The Finder entry point `Install.command` runs the same command. Existing copies are left untouched. |
+| `./scripts/setup --install` | Build the optimized app, verify it, copy it into `~/Applications` and open it without requesting login startup. The Finder entry point `Install.command` runs the same command. Existing copies stay in place. |
+| `./scripts/setup --install --login` | Install for the first time and ask macOS to launch PortPilot at sign-in. [Check the login setting](#start-at-login). |
 | `./scripts/setup --upgrade` | Replace an older local installation in `~/Applications` with a verified release build. Quit the installed copy first. |
 | `./scripts/upgrade-test` | Verify rollback, signature and version checks using signed fixtures in a temporary home directory. |
 | `./scripts/demo --network` | Launch directly into the interactive lab. |
@@ -20,10 +21,35 @@ The project uses Apple frameworks and ships no package dependencies. There is no
 | `./scripts/test` | Compile and run the test executable with synthetic data. |
 | `./scripts/test --live-check` | Compare OS and app inventory, sample local counters, and test observer lifetimes and controlled pause/resume. |
 | `./scripts/media` | Run the demo capture in a logged-in desktop session. Review changes to `docs/media` before committing. |
+| `./scripts/media --check` | Validate the tracked PNGs, GIFs and icon without launching the app. |
 | `./scripts/build release` | Optimize and verify `.build/release/PortPilot.app`. |
 | `./scripts/package` | Rebuild the release, archive it, extract a copy, verify the signature, run its smoke check and write a SHA-256 checksum. |
 
-Use `(cd dist && shasum -a 256 -c PortPilot-1.3.0-macOS-arm64.zip.sha256)` to check the local ZIP. The version comes from [Info.plist](../Resources/Info.plist). Before a version bump, update both the marketing version and the integer build number.
+Use `(cd dist && shasum -a 256 -c PortPilot-1.4.0-macOS-arm64.zip.sha256)` to check the local ZIP. The version comes from [Info.plist](../Resources/Info.plist). Before a version bump, update both the marketing version and the integer build number.
+
+## Start at login
+
+Quit any running copy. From the repository root, run this once for a **new** installation.
+
+```sh
+./scripts/setup --install --login
+```
+
+Already installed? Open `~/Applications/PortPilot.app` and choose **PortPilot → Settings** (⌘,). Under **Startup and monitoring**, turn on **Open PortPilot at login**. Only installed copies at `~/Applications/PortPilot.app` or `/Applications/PortPilot.app` can request login startup. Development builds in `.build/` are replaced on rebuild. Sample settings are read-only.
+
+PortPilot uses Apple’s [main app login item](https://developer.apple.com/documentation/servicemanagement/smappservice/mainapp). If you see **Approval required**, click **Login Items…** and allow PortPilot in System Settings. Return to PortPilot to check that the switch is on. A [pending request](https://developer.apple.com/documentation/servicemanagement/smappservice/status-swift.enum/requiresapproval) needs your approval before macOS will start the app. When macOS identifies a login launch, look for PortPilot in the menu bar. Sign out and back in when convenient to verify startup.
+
+For a read-only registration check from Terminal, run the installed executable.
+
+```sh
+~/Applications/PortPilot.app/Contents/MacOS/PortPilot --login-status
+```
+
+A successful install can still require login approval. If you are testing the installer, `PORTPILOT_VERIFY_LAUNCH=1` skips login registration even with `--login`. It still creates the installed copy when used with `--install`.
+
+**Refresh this Mac** sets the interval for checking local hardware and network settings. Choose 15 seconds, 30 seconds (default), 1 minute or 5 minutes. PortPilot also responds to changes and wake. Closing the window keeps the monitor running in the menu bar. Controller reads still require your action.
+
+To stop the current session, choose **Quit PortPilot**. To prevent startup at the next sign-in, turn **Open PortPilot at login** off or select **Remove login request** if approval is pending. Do this before moving the app to the Trash. See [privacy and removal](../README.md#privacy-and-removal) for local data and saved credentials.
 
 ## Upgrade a local installation
 

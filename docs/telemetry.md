@@ -22,6 +22,8 @@ In the [sample lab](network.md#try-the-sample-lab), compare **5 Gb/s USB** with 
 
 ## Choose how long to observe
 
+**Connection** samples local counters once per second while the live view is active and visible. Moving to Saved, leaving the view or closing the window stops this sampler. The separate [local check schedule](monitoring.md) keeps reading device and interface metadata.
+
 **Ordinary Activity** reads the selected link about once per second while the app is active and the chart is open. A rate needs two readings. The chart holds up to 900 rates in memory. Pausing, leaving Activity or deactivating the app stops foreground sampling. Resuming, a counter rollback, interface replacement or a long gap can start the chart over.
 
 **Enable replay** starts a separate, opt-in rolling recording of the chosen interface. It stays pinned when you inspect another interface or close the window. **Keep** selects 1, 5 or 15 minutes. Pausing or a counter reset leaves earlier segments visible until they expire. Click the chart or use the slider to align rate changes with link, route and accessory events. **Stop and clear** discards the recording. Enabling replay cannot recover earlier live traffic.

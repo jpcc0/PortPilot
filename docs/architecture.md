@@ -1,6 +1,6 @@
 # PortPilot architecture
 
-PortPilot 1.3 uses SwiftUI for the shared window and AppKit for the application lifecycle, status item, transient popover, menus and save panels. The [build scripts](build.md) invoke `swiftc` directly for Apple Silicon with a macOS 13 deployment target. The app uses system frameworks and has no package dependencies.
+PortPilot 1.4 uses SwiftUI for the shared window and AppKit for the application lifecycle, status item, transient popover, menus and save panels. The [build scripts](build.md) invoke `swiftc` directly for Apple Silicon with a macOS 13 deployment target. The app uses system frameworks and has no package dependencies.
 
 ```mermaid
 flowchart LR
@@ -21,16 +21,22 @@ flowchart LR
 
 [The window](../Sources/Window.swift) hosts a split view. [The sidebar](../Sources/Navigation.swift) keeps Connection, Devices, Changes and Inventory accessible. The active environment and reference date stay in view. [The menu bar](../Sources/Controls.swift) summarizes the default interface, address, negotiated link, a change and grouped accessories. The default interface can differ from the link selected for inspection. Closing the window leaves the local monitor running.
 
+## Refresh and expiry
+
+[LoginItem](../Sources/LoginItem.swift) checks the installed app and reads the status of the main login item from macOS. The OS controls consent. [Monitoring](../Sources/Monitoring.swift) gives the window and menu bar one local update schedule. A single five-second timer in common run-loop modes checks expiry and whether an interval has elapsed. Only due intervals trigger periodic local reads. Settings offers 15 seconds, 30 seconds (default), 1 minute or 5 minutes. Events can trigger earlier reads. Returning to the window or opening the popover requests a refresh if the readings are older than three seconds. Missed intervals coalesce into one check.
+
+The app treats a failed reading as historical immediately. A reading that exceeds the selected interval plus ten seconds becomes historical at the next expiry check. Sleep suspends the schedule and retires live observers. Wake starts a new observation session. No local timer requests remote inventory, starts Bonjour browsing or calls an LLDP agent. Simulated sessions use their own clock and never start this schedule.
+
 ## Hardware
 
-1. [Inventory](../Sources/Inventory.swift) owns IOKit iterators and a Disk Arbitration session on a utility queue. Arrivals, terminations, disk changes and manual refreshes share a settling period and a [registry reader](../Sources/LiveRegistry.swift). A failed read preserves the previous view. Sleep and other interruptions can leave a gap. See [hardware sources](live.md).
+1. [Inventory](../Sources/Inventory.swift) owns IOKit iterators and a Disk Arbitration session on a serial utility queue. A batch waits for 600 ms of quiet with a two-second cap. Manual and scheduled requests share that batch. The [registry reader](../Sources/LiveRegistry.swift) distinguishes a successful null iterator (no matches) from a failed or interrupted scan. The worker retries an interrupted scan once. Only the active worker can deliver results. See [hardware sources](live.md).
 2. [Journal](../Sources/History.swift) matches a continuing registry entry first. For reconnects it considers available descriptors, a keyed serial digest, upstream hardware, route and functions. A composite device keeps its interfaces. Children of a hub have separate records. Duplicate or absent identifiers reduce confidence. Copied descriptors can be indistinguishable from the original.
 3. [Rules](../Sources/Rules.swift) compare a branch with an approved revision. Keyboard findings need appropriate boot-interface or HID usage metadata. Generic HID stays generic. The notification gate groups findings by root and suppresses repeats for a connection and revision. Acknowledgement, a mute and an approval have different effects.
 4. Approval copies the selected branch and retains previous revisions. Revocation retires applicable arrangements together. Observing a device never grants approval. An A/B check holds the first reading in memory. The guided port label requires a disconnect and one matching return. It labels an observed route without guessing a physical location.
 
 ## Network evidence
 
-[NetworkWatch](../Sources/NetworkWatch.swift) coalesces System Configuration callbacks for 800 ms. [NetworkReview](../Sources/NetworkReview.swift) schedules local reads off the main thread, queues up to one additional refresh during a read and rejects late results after a session change. A 15-second timer refreshes the active visible window and provides a fallback when the watch cannot start. Sleep pauses local reads. Wake requests a new snapshot.
+[NetworkWatch](../Sources/NetworkWatch.swift) coalesces System Configuration callbacks for 800 ms with a two-second cap. [NetworkReview](../Sources/NetworkReview.swift) schedules local reads off the main thread, queues up to one additional refresh during a read and rejects late results after a session change. The shared refresh schedule continues to check local configuration when the window is closed or the event watch is unavailable. Controller, neighbor and service observations retain their own ages and expire after 15 minutes even when the local interface stays current.
 
 - [LocalLinks](../Sources/LocalLinks.swift) and [TelemetryConfiguration](../Sources/TelemetryConfiguration.swift) supply per-family routes, DNS source, service order, address methods and available link details. A unique BSD interface match can associate the local USB chain. [Activity](telemetry.md) measures traffic from aggregate counters. Optional [replay](replay.md) retains bounded segments and event markers in memory.
 - Bonjour and a local LLDP report require explicit actions. Service comparison needs a complete, nonempty browse. Neighbor, service and map readings have their own timestamps. A report can expire while an interface remains active. Changing the selected link or its relevant configuration clears open sources. A dated reading remains evidence of the past.
@@ -57,8 +63,10 @@ Local history is plain text under `~/Library/Application Support/PortPilot/`. Fi
 | `incidents-v1.json` and `incidents-v1.json.recovery` | Addresses, DNS, source reports, events, names, notes, approvals, marks, environment versions and review context |
 | Keychain service `com.jpcc0.PortPilot`, account `local-matching` | Per-install HMAC key for serial matching. An unavailable key disables serial matching |
 | Keychain service `com.jpcc0.PortPilot.inventory.v1` | Named provider profiles and credentials. Remove them separately in Sources |
-| App preferences | Display, retention and notification choices |
+| App preferences | Display, local refresh interval, retention and notification choices |
 | Memory | Raw serial fields and device handles, A/B state, masked MAC and DHCP lease details, traffic samples, replay, previews and simulated sessions |
+
+[Pilot](../Sources/Pilot.swift) persists hardware changes when observed. Matching reads update last-seen times in memory. While the hardware stays unchanged, PortPilot checkpoints those times at most once every five minutes and saves them on normal exit. A forced exit can lose the most recent timestamp. Repeated readings never replace saved approvals.
 
 [IncidentStore](../Sources/CaseCoreStore.swift) reads the unversioned casebook and writes a version 2 envelope under the original filename. An ordered background writer coalesces queued snapshots and atomically writes a recovery image before the primary. It drains before a data-set switch or shutdown. A malformed primary can be read from the mirror. A missing primary or unsupported future schema never triggers rollback. Initial loading is synchronous. Each store commits independently.
 

@@ -17,3 +17,9 @@ Use a separate profile for each site and inventory scope. The Home Assistant ada
 Different sources can disagree. A confirmed local association, user label, acknowledged finding or reported port cannot establish device authenticity. Never include controller URLs, real identifiers, recovery copies or screenshots of private incidents in a public issue. **Delete history** clears both copies of the incident journal. Remove each saved provider separately and revoke unused credentials at the provider. Replay is opt-in, uses aggregate counters only and stays in memory.
 
 The default local ZIP is ad hoc signed. Verify the checksum against a trusted copy. Use the [upgrade and distribution guide](docs/build.md) for signature checks and recovery. Keep Gatekeeper and certificate validation enabled.
+
+## Background operation
+
+Opening at login requires an explicit choice from the installed app or the installer’s `--login` option. PortPilot uses the macOS main-app login item. It installs no helper or launch daemon. Closing the window keeps local metadata checks running. Quit ends the session. Automatic checks never send network probes, reload a controller using saved credentials or approve a device. See [monitoring and expiry](docs/monitoring.md) for what remains visible when a check fails.
+
+A per-user file lock prevents two current live processes from writing the same history. The lock carries no device data. Simulated readings and test launches never register a login item.

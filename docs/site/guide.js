@@ -72,7 +72,18 @@ for (const button of themes) {
 }
 document.querySelector('.theme').hidden = false;
 
+const login = document.querySelector('#login');
+function updateInstall() {
+  document.querySelector('#login-flag').textContent = login.checked ? ' --login' : '';
+  document.querySelector('#install-note').textContent = login.checked
+    ? 'The command will ask macOS to launch PortPilot at sign-in. You may need to approve it in Login Items.'
+    : 'You can turn this on later in Settings.';
+  copy.textContent = 'Copy commands';
+}
 const copy = document.querySelector('.copy');
+login.closest('.option').hidden = false;
+login.addEventListener('change', updateInstall);
+updateInstall();
 const commands = document.querySelector('pre code');
 copy.hidden = false;
 copy.setAttribute('aria-live', 'polite');
@@ -122,6 +133,7 @@ if (viewer.showModal) {
       event.preventDefault();
       const image = new Image();
       image.alt = link.querySelector('img')?.alt || link.dataset.title;
+      viewer.classList.toggle('portrait', link.querySelector('img')?.height > link.querySelector('img')?.width || link.href.endsWith('menu.gif'));
       image.src = link.href;
       preview.replaceChildren(image);
       viewer.querySelector('.original').href = link.href;

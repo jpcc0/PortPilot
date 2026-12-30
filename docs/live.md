@@ -1,8 +1,22 @@
 # Live inventory
 
-PortPilot starts one serial worker for the live session. The worker registers IOKit service arrival and termination notifications and Disk Arbitration callbacks for appearance, disappearance and changes to disk descriptions. It drains the registration iterators to arm them, then collects a snapshot after 600 ms of quiet. A burst resets that delay. Refresh and wake use the same worker. Entering the sample or quitting retires the callbacks, releases iterators and destroys the notification port.
+## Keep readings current
 
-A failed scan is reported as an error. It cannot become a successful scan with zero devices. If Disk Arbitration is inaccessible, check whether the launch environment restricts system services and retry. No administrator helper or Full Disk Access grant is required.
+PortPilot starts with live monitoring. If you’re in the sample lab, choose **Use this Mac** to resume. Open **PortPilot → Settings** (⌘,) and find **Startup and monitoring**.
+
+- **Open PortPilot at login** asks macOS to start the installed app when you sign in. For a first install from source, quit the running copy and run `./scripts/setup --install --login` from the project folder to install and request this in one step. If approval is pending, use **Login Items…** to check System Settings. See the [login setup guide](build.md#start-at-login).
+- **Refresh this Mac** sets the interval for a local hardware and network check. The default is **30 seconds**. Choose 15 seconds for quicker updates, or 1 or 5 minutes for less frequent checks. Device and network events still trigger earlier readings.
+- Close the window to keep the menu bar monitor running. **Quit** stops it. Sample mode uses simulated observations and leaves live monitoring off.
+
+On wake, PortPilot requests new readings. Opening the menu bar popover or returning to the window also requests a check if the last readings are over three seconds old. In **Devices**, press **⌘R** to refresh manually.
+
+If a check fails or a reading outlives the selected interval by more than ten seconds, PortPilot treats it as last known. It retries automatically. A missed check cannot prove a disconnect, a recovery or a return to the approved setup. When troubleshooting, check the time and source of the affected reading. An automatic local check never calls a controller or LLDP agent. To verify a switch port, request fresh [network evidence](network.md).
+
+## How hardware changes are observed
+
+The app listens for IOKit service arrivals and terminations and Disk Arbitration changes. A dock can expose its interfaces one after another. PortPilot waits for 600 ms of quiet and caps that wait at two seconds per burst. Manual and scheduled checks join a pending scan without delaying it. If a connection change interrupts the registry scan, the worker waits for the next quiet period and tries once more.
+
+A successful scan with no matching USB devices is a valid empty reading. A failed scan leaves the previous observation time intact. If Disk Arbitration is unavailable, check whether the launch environment restricts system services and retry. No administrator helper or Full Disk Access grant is required.
 
 ## What the fields mean
 
@@ -34,4 +48,4 @@ Automated tests use a simulated disk driver to cover replacement, ambiguity, bus
 
 Run `./scripts/test --live-check` on a Mac with stable connections. This opt-in test compares current USB metadata with a single in-memory `ioreg` property list. It checks service count, registry IDs, vendor and product IDs, locations, names and independent link-rate values when present. It also exercises refresh bursts, stop/start cycles and observer teardown. A physical connection change while the two snapshots are being taken can invalidate the comparison. Wait until enumeration settles and retry.
 
-The regular test path uses synthetic descriptors and simulates a denied Disk Arbitration session. The live test establishes that the current machine's metadata agrees with the registry. It does not exercise physical unplugging, a system sleep transition, a busy drive or every possible hardware class. Eject mounted drives in Finder before moving a cable. Keep real inventory and logs out of the repository.
+The regular test path uses synthetic descriptors and checks successful empty results, denied Disk Arbitration access, delayed reads across a simulated sleep boundary, deadline handling and recovery. The live test establishes that the current machine's metadata agrees with the registry. It does not exercise physical unplugging, a system sleep transition, a busy drive or every possible hardware class. Eject mounted drives in Finder before moving a cable. Keep real inventory and logs out of the repository.

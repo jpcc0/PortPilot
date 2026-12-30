@@ -28,3 +28,10 @@ Use the [release verification checklist](docs/verification.md) for repeatable te
 - [x] Exercise local installation safeguards with a disposable home directory.
 
 Use [the verification checklist](docs/verification.md) for current build commands, physical test cases and manual accessibility checks. Publishing a release requires a separate distribution decision.
+
+## PortPilot 1.4.0
+
+- [x] Keep both local sources current with the window closed, on wake and on return.
+- [x] Show last successful checks and unavailable sources without changing approvals.
+- [x] Verify login registration, the installed app, local traffic counters and idle behavior.
+- [x] Capture and check the entire sample gallery, guide and package before publishing.

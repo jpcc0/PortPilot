@@ -48,6 +48,7 @@
       <nav aria-label="Guide">
         <a href="#overview" aria-current="location"><svg aria-hidden="true"><use href="#compass"/></svg>Overview</a>
         <a href="#install"><svg aria-hidden="true"><use href="#down"/></svg>Installation</a>
+        <a href="#monitor"><svg aria-hidden="true"><use href="#auto"/></svg>Auto-refresh</a>
         <a href="#lab"><svg aria-hidden="true"><use href="#flask"/></svg>Sample lab</a>
         <h2>Explore</h2>
         <a href="#devices"><svg aria-hidden="true"><use href="#mac"/></svg>Devices</a>
@@ -79,9 +80,9 @@
     <section id="overview" tabindex="-1">
       <div class="wrap">
         <div class="intro">
-          <div class="spec"><svg aria-hidden="true"><use href="#mac"/></svg> macOS 13+ <span>·</span> Apple Silicon <span>·</span> v1.3.0</div>
+          <div class="spec"><svg aria-hidden="true"><use href="#mac"/></svg> macOS 13+ <span>·</span> Apple Silicon <span>·</span> v1.4.0</div>
           <h1>See what’s connected<br>to your Mac.</h1>
-          <p>Follow your connection from dock to switch, see what changed, and check whether a fix worked.</p>
+          <p>Follow your connection from dock to switch. Keep local readings fresh, spot a change and verify a fix.</p>
           <div class="actions">
             <a class="primary" href="#install"><svg aria-hidden="true"><use href="#down"/></svg>Install PortPilot</a>
             <a class="watch" href="media/portpilot.gif" data-title="Sample lab · A port move, a slower link and a verified recovery"><svg aria-hidden="true"><use href="#play"/></svg>Watch demo</a>
@@ -98,18 +99,52 @@
       <section id="install">
         <h2>Install PortPilot</h2>
         <p>Use an Apple Silicon Mac running macOS 13 or later. PortPilot builds on your Mac with Apple’s Command Line Tools. If you need them, run <code class="command">xcode-select --install</code> in Terminal and finish the installer first.</p>
-        <p>In a folder where you keep projects, paste these three lines into Terminal.</p>
+        <p>For a new install, paste these lines into Terminal. PortPilot builds, verifies and opens from your Applications folder.</p>
+        <div class="option" hidden>
+          <label><input type="checkbox" id="login"> Open PortPilot at login</label>
+          <span id="install-note" aria-live="polite"></span>
+        </div>
         <div class="terminal">
           <div>Terminal <button class="copy" hidden>Copy commands</button></div>
           <pre role="region" aria-label="Installation commands" tabindex="0"><code><span>git clone https://github.com/</span><wbr>jpcc0/PortPilot.git
 cd PortPilot
-./scripts/setup</code></pre>
+./scripts/setup --install<span id="login-flag"></span></code></pre>
         </div>
-        <p>Setup builds, verifies and opens PortPilot. Choose <strong>Use this Mac</strong> for live readings or <strong>Try sample lab</strong> to explore with simulated devices.</p>
+        <p>The app starts with live readings. Choose <strong>Try sample lab</strong> to explore simulated devices. Next time, launch PortPilot from Spotlight or type <code>open ~/Applications/PortPilot.app</code> in Terminal.</p>
         <details>
-          <summary>Keep a copy in Applications or upgrade an older build</summary>
-          <p>From the project folder, run <code>./scripts/setup --install</code> to install in your user Applications folder. An existing copy stays in place. To upgrade, quit the older local build, review the updated source and run <code>./scripts/setup --upgrade</code>.</p>
-          <p>The local build uses an ad hoc signature. There’s no notarized download for this version. Keep Gatekeeper enabled. <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/build.md">Build and upgrade guide</a></p>
+          <summary>Already installed or working from a checkout?</summary>
+          <p>Open the installed app and select <strong>PortPilot → Settings → Open PortPilot at login</strong>. To upgrade an older installation, quit it, review the updated source and run <code>./scripts/setup --upgrade</code> in the project folder.</p>
+          <p>To try the app without installing it, run <code>./scripts/setup</code> from a checkout. This temporary copy cannot register for login. The local build uses an ad hoc signature. There’s no notarized download for this version. Keep Gatekeeper enabled. <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/build.md">Build and upgrade guide</a></p>
+        </details>
+      </section>
+
+      <section id="monitor">
+        <h2>Keep readings current</h2>
+        <p>Close the window and PortPilot keeps checking your Mac from the menu bar. The default is every 30 seconds. Device and network changes can trigger earlier checks, and waking your Mac requests fresh readings.</p>
+        <div class="monitor-shots">
+          <figure>
+            <a href="media/settings.png" class="shot" data-title="Settings · Read-only sample">
+              <img loading="lazy" src="media/settings.png" width="1060" height="1264" alt="PortPilot Settings with automatic startup and a 30-second local refresh interval in the sample.">
+            </a>
+            <figcaption>Sample Settings</figcaption>
+          </figure>
+          <figure>
+            <a href="media/menu-bar.png" class="shot" data-title="Menu bar · Sample desk">
+              <img loading="lazy" src="media/menu-bar.png" width="720" height="1110" alt="The sample menu shows the default route, Ethernet speed and attached USB devices.">
+            </a>
+            <figcaption>Sample menu bar <a class="watch" href="media/menu.gif" data-title="Menu bar · A serial adapter reconnects"><svg aria-hidden="true"><use href="#play"/></svg>Watch</a></figcaption>
+          </figure>
+        </div>
+        <ol>
+          <li><strong>Start when you sign in.</strong> Open the installed app, press <kbd>⌘,</kbd> and enable <strong>Open PortPilot at login</strong>. If macOS asks for approval, use the Login Items button. Quit stops this session.</li>
+          <li><strong>Set your interval.</strong> In <strong>Refresh this Mac</strong>, choose 15 seconds, 30 seconds, 1 minute or 5 minutes. The port icon in the menu bar has a <strong>Refresh now</strong> button for an immediate local check.</li>
+          <li><strong>Check the evidence.</strong> Click <strong>Auto · 30s</strong> in the sidebar to see when each source last responded. If you see <strong>Check missed</strong>, PortPilot will retry. A stale reading can’t confirm a fix.</li>
+        </ol>
+        <p>A local refresh never signs in to a controller. Switch reports and neighbor readings older than 15 minutes no longer count as current. Read the source again to check the port.</p>
+        <a class="more watch" href="media/fresh.gif" data-title="Sample lab · A missed check, a slower link and recovery"><svg aria-hidden="true"><use href="#play"/></svg>Watch a missed check and recovery</a>
+        <details>
+          <summary>Try a missed check in the sample lab</summary>
+          <p>Choose <strong>Try sample lab → Simulate → Miss a network check</strong>. The old reading keeps its timestamp. Choose <strong>Retry sample check</strong> to see the slower link, then follow the lab below. <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/monitoring.md">How automatic checks work</a></p>
         </details>
       </section>
 
@@ -209,7 +244,7 @@ cd PortPilot
             <tr><td>Changes</td><td>App</td><td><kbd>⌥⌘7</kbd></td></tr>
             <tr><td>Inventory</td><td>App</td><td><kbd>⌥⌘8</kbd></td></tr>
             <tr><td>Save setup</td><td>Connection</td><td><kbd>⌘S</kbd></td></tr>
-            <tr><td>Check again</td><td>Connection</td><td><kbd>⌘R</kbd></td></tr>
+            <tr><td>Refresh now or Check again during review</td><td>Connection</td><td><kbd>⌘R</kbd></td></tr>
             <tr><td>Refresh inventory</td><td>Devices</td><td><kbd>⌘R</kbd></td></tr>
             <tr><td>Network topology</td><td>Devices</td><td><kbd>⌘3</kbd></td></tr>
             <tr><td>Save baseline</td><td>Devices</td><td><kbd>⌘S</kbd></td></tr>

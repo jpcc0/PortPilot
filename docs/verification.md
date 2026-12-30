@@ -1,6 +1,14 @@
-# Release verification for 1.3
+# Release verification for 1.4
 
 Use this as a checklist on a logged-in Apple Silicon Mac. An unchecked item needs verification. Record the commit, OS, SDK and Swift version, display size, appearance and observed result privately under an ignored directory. Keep real addresses, names, reports and credentials out of committed artifacts.
+
+## Startup and fresh readings
+
+- [ ] From a disposable user account on a Mac, install via `./scripts/setup --install`. Confirm registration requires an explicit choice. Enable it in Settings. Check the state with `~/Applications/PortPilot.app/Contents/MacOS/PortPilot --login-status`. If macOS asks, review the request in Login Items. Check a real sign-out and sign-in only with the account owner’s consent.
+- [ ] Close the main window. Wait for two selected intervals. Open the menu and inspect the times under the sidebar status. Verify the window and menu do not create additional observers. Use **Quit** to stop.
+- [ ] Select each interval. Ensure clicks, wake and events refresh without changing the selected accessory, approval or saved view. Confirm the live download rate updates while foregrounded and disappears in Saved.
+- [ ] In **Try sample lab**, use **Simulate → Miss a network check**. Confirm the previous time stays fixed, the current path disappears and **Retry sample check** reveals the slower link. Review, simulate the fix and check again.
+- [ ] With a dated fixture, verify an expired switch report loses its current port and yields an unverified comparison. Local refresh must never advance the report’s timestamp or sign in to a provider.
 
 ## Build, launch and package
 
@@ -15,6 +23,7 @@ PORTPILOT_VERIFY_LAUNCH=1 ./scripts/demo --network
 ./scripts/test --live-check
 ./scripts/upgrade-test
 ./scripts/media
+./scripts/media --check
 ./scripts/package
 git diff --check
 ```
@@ -50,7 +59,7 @@ The default test runner uses controlled inputs. These checks do not require a ph
 
 ## Media and accessibility
 
-- [ ] Run the [capture script](../scripts/media) on a logged-in desktop. Inspect all 20 PNGs and nine GIFs listed by the [media verifier](../scripts/VerifyMedia.swift). The verifier removes auxiliary PNG metadata, decodes every GIF frame and checks looping, dimensions, size and timing. It does not check visual accuracy or privacy.
+- [ ] Run the [capture script](../scripts/media) on a logged-in desktop. Inspect all 21 PNGs and ten GIFs listed by the [media verifier](../scripts/VerifyMedia.swift). The verifier removes auxiliary PNG metadata, decodes every GIF frame and checks looping, dimensions, size and timing. It does not check visual accuracy or privacy.
 - [ ] Inspect the first, middle and last frame of each GIF at its playback size. Check that the flagship demo shows a working link, port move, slowdown, comparison and verified recovery. Look for clipped inspectors, distracting motion, disclosure of real data or unrelated UI. Confirm documentation links and alt text against the staged files and rendered branch.
 - [ ] Review private screenshots in `.build/`, including the Office and NAS cases, narrow and wide pages, long aliases, large values, menu bar and Settings. Check the actual minimum window size and a large desktop in both appearances. Test keyboard-only navigation, focus order, VoiceOver, Increase Contrast, Reduce Motion and larger text. Verify that filters and selections survive a refresh.
 
@@ -62,4 +71,4 @@ Run only authorized read-only checks. Use simulated cases for unavailable equipm
 - [ ] When available during ordinary use, check Wi-Fi, Ethernet, mixed default routes, disconnected state, VPN, two similar adapters and an attached dock. Validate negotiated rates separately from USB and traffic. Compare serial paths without opening ports. Verify refusal, retry and missing-source explanations.
 - [ ] Observe an ordinary sleep and wake. Look for a gap, renewed local readings, invalidated optional sources and preserved reference dates. Check login launch and native notification behavior only with permission. Verify the original hardware reference after relaunch.
 - [ ] In an authorized lab, compare a known switch assignment, VLAN and firmware to the source. Test opt-in Bonjour and an existing LLDP service. Validate live profile permissions, Keychain save and removal, trusted TLS, cancellation and rate limits. Verify Kubernetes namespace and placement, Home Assistant bridge and entity separation, and overlay peer semantics with the corresponding administrators. Fixture success cannot establish compatibility with a particular controller version.
-- [ ] Measure launch, refresh latency, memory and idle CPU before and after under matching conditions. Use the same build configuration, interfaces, display state and replay setting. The app's `--idle-check` mode opens a temporary live session, closes its window after about three seconds and exits after about 28 seconds. Sample only its PID. Keep replay off for the idle comparison and measure its opt-in cost separately.
+- [ ] Measure launch, refresh latency, memory and idle CPU before and after under matching conditions. Use the same build configuration, interfaces, display state and replay setting. The app's `--idle-check` mode opens a temporary live session, closes its window after about three seconds and exits after about 28 seconds. Sample only its PID. This short run ends before the first scheduled 30-second check. To include scheduled checks, measure the regular app with its window closed for at least 70 seconds. Keep replay off for the idle comparison and measure its opt-in cost separately.
