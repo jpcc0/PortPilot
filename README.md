@@ -6,6 +6,8 @@ See which connection your Mac is using, follow it through a dock or switch, and 
 
 ![The sample Mac moves from port 07 at 1 Gb/s to port 14 at 100 Mb/s, compares the two readings, and verifies a recovery](docs/media/portpilot.gif)
 
+[Explore the PortPilot guide](https://jpcc0.github.io/PortPilot/) · [Try the sample lab](https://jpcc0.github.io/PortPilot/#lab) · [Keyboard shortcuts](https://jpcc0.github.io/PortPilot/#shortcuts)
+
 ## Run it on your Mac
 
 **PortPilot 1.3.0** runs on Apple Silicon Macs with macOS 13 or later. Local verification used macOS 26.5. With [Apple Command Line Tools](https://developer.apple.com/xcode/resources/) installed, run the following in Terminal.
