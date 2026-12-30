@@ -6,6 +6,9 @@ import CryptoKit
 struct LocalStore {
     var url: URL
     static func userStore() throws -> LocalStore {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         let folder = base.appendingPathComponent("PortPilot", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -16,6 +19,9 @@ struct LocalStore {
         return try JSONDecoder().decode(Journal.self, from: Data(contentsOf: url))
     }
     func write(_ journal: Journal) throws {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         var copy = journal
         for i in copy.records.indices { copy.records[i].device = copy.records[i].device.archived }
         try JSONEncoder().encode(copy).write(to: url, options: .atomic)
@@ -23,6 +29,9 @@ struct LocalStore {
     }
 
     static func installKey() -> SymmetricKey? {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "com.jpcc0.PortPilot", kSecAttrAccount as String: "local-matching"]
         var query = item

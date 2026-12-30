@@ -16,3 +16,15 @@ Use the [release verification checklist](docs/verification.md) for repeatable te
 - [x] Integrate optional read-only inventory providers, port inspection and SVG export.
 - [x] Connect Security, Environments, Timeline and incident exports to the same sample and live observations.
 - [x] Exercise the synthetic lab, native interaction paths, installer and release ZIP.
+
+## Connection review branch
+
+- [x] Reproduce the reference selection, comparison and recovery bugs against 1.2 before changing behavior.
+- [x] Keep environments, sessions, source scopes and dated reports separate. Exercise migration, late reads, failed writes, deletion and recovery.
+- [x] Follow a sample connection between port 07 and 14. Verify Office on the same adapter has no switch report.
+- [x] Trace a sample workload through its confirmed device link and check per-environment readiness.
+- [x] Test the nine provider adapters using controlled responses and keep sample data away from live readers.
+- [x] Verify the original handoff, redacted incident reports and opt-in replay.
+- [x] Exercise local installation safeguards with a disposable home directory.
+
+Use [the verification checklist](docs/verification.md) for current build commands, physical test cases and manual accessibility checks. This branch is for review. A release requires a separate distribution decision.

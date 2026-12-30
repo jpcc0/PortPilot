@@ -19,14 +19,15 @@ private final class ProviderFixture {
         credential = try ProviderCredential(profile: draft, secret: Self.key)
     }
 
-    func read() async throws -> ProviderInventory {
+    func read(selection: String? = nil) async throws -> ProviderInventory {
         let report = try await ProviderReader(credential) { request in
             guard !self.steps.isEmpty, let url = request.url else { preconditionFailure("Unexpected request") }
             let (suffix, json) = self.steps.removeFirst()
             precondition(url.absoluteString == self.profile.origin + suffix)
             precondition(url.user == nil && url.password == nil && !url.absoluteString.contains(Self.key))
             precondition(request.httpMethod == "GET" && request.httpBody == nil && !request.httpShouldHandleCookies)
-            precondition(request.value(forHTTPHeaderField: "Accept") == "application/json")
+            let accept = self.profile.kind == .kubernetes ? "application/json;as=Table;g=meta.k8s.io;v=v1" : "application/json"
+            precondition(request.value(forHTTPHeaderField: "Accept") == accept)
             let auth = request.value(forHTTPHeaderField: "Authorization")
             switch self.profile.kind {
             case .unifi:
@@ -42,10 +43,61 @@ private final class ProviderFixture {
             let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
                                            headerFields: ["Content-Type": "application/json; charset=utf-8"])!
             return (response, Data(json.utf8))
-        }.read()
+        }.read(selection: selection)
         precondition(steps.isEmpty)
         return report
     }
+}
+
+private func checkProviderScoping() async throws {
+    // The earlier reader scoped node IDs but discarded provenance on the map.
+    let local = SampleNetwork.link(false)
+    func report(_ kind: ProviderKind, _ scope: String, _ detail: String = "") async throws -> [String: Any] {
+        let items: [(String, String)] = kind == .meraki ? [
+            ("/api/v1/networks/" + scope + "/devices", #"[{"serial":"Unit","name":"Desk"}]"#),
+            ("/api/v1/networks/" + scope + "/clients?perPage=512&timespan=300", "[]")
+        ] : [
+            ("/api2/json/cluster/resources", #"{"data":[{"id":"node/Desk","type":"node","node":"Desk"}]}"#)
+        ]
+        let inventory = try await ProviderFixture(kind, scope: scope, detail: detail, steps: items).read()
+        let map = try inventory.map(on: local, confirmClient: false)
+        let data = try JSONEncoder().encode(map)
+        let copy = String(decoding: data, as: UTF8.self)
+        precondition(!copy.contains(ProviderFixture.key) && !copy.contains(scope))
+        return try JSONSerialization.jsonObject(with: data) as! [String: Any]
+    }
+    let first = try await report(.meraki, "site1")
+    let repeatRead = try await report(.meraki, "site1")
+    let otherTenant = try await report(.meraki, "site2")
+    let otherDetail = try await report(.meraki, "site1", "filter")
+    let cluster = try await report(.proxmox, "audit@pve!inventory")
+    let scopes = [first, otherTenant, otherDetail, cluster].compactMap { $0["scope"] as? String }
+    precondition(scopes.count == 4 && Set(scopes).count == 4, "Controller, tenant and detail scope must survive conversion to PortMap")
+    precondition(first["scope"] as? String == repeatRead["scope"] as? String)
+    precondition(first["complete"] as? Bool == false, "Recent clients do not establish removals")
+    precondition(cluster["complete"] as? Bool == false, "Permission-filtered views do not establish removals")
+
+    var profile = ProviderProfile(.unifi)
+    profile.origin = "https://controller.example"
+    profile.scope = "site1"
+    let legacy = profile.inventoryScope()
+    profile.origin = "https://CONTROLLER.example:443/"
+    precondition(legacy == profile.inventoryScope())
+    profile.origin = "https://other.example"
+    precondition(legacy != profile.inventoryScope())
+    let anonymous = profile.inventoryScope()
+    profile.label = "Workshop"
+    let named = profile.inventoryScope()
+    profile.revision = UUID()
+    let replaced = profile.inventoryScope()
+    let restored = try JSONDecoder().decode(ProviderProfile.self, from: JSONEncoder().encode(profile))
+    precondition(restored.inventoryScope() == replaced)
+    precondition(Set([anonymous, named, replaced]).count == 3)
+    profile.revision = UUID()
+    precondition(profile.inventoryScope() != replaced)
+    let old = #"{"kind":"UniFi","origin":"https://controller.example","scope":"site1","detail":"","omadaAPIKey":false}"#
+    let migrated = try JSONDecoder().decode(ProviderProfile.self, from: Data(old.utf8))
+    precondition(migrated.inventoryScope() == legacy)
 }
 
 private func checkProviderAccess() async throws {
@@ -119,14 +171,32 @@ private func checkProviderAccess() async throws {
 
 private func checkProviderControllers() async throws {
     let site = "/proxy/network/integration/v1/sites/site"
-    let uni = try await ProviderFixture(.unifi, scope: "site", steps: [
+    let sitePages = [
         (site + "/devices?limit=100&offset=0",
          #"{"totalCount":2,"data":[{"id":"d1","name":"Studio","features":["switching"],"model":"Test","firmwareVersion":"2.5","firmwareUpdatable":true,"state":"ONLINE"}]}"#),
         (site + "/devices?limit=100&offset=1", #"{"totalCount":2,"data":[{"id":"d2","name":"Core"}]}"#),
         (site + "/clients?limit=100&offset=0", #"{"data":[{"id":"client","type":"WIRED","ipAddress":"192.0.2.42"}]}"#),
+    ]
+    let summary = try await ProviderFixture(.unifi, scope: "site", steps: sitePages).read()
+    precondition(summary.adopted.count == 2 && summary.ports.isEmpty && summary.links.isEmpty)
+    let uni = try await ProviderFixture(.unifi, scope: "site", steps: sitePages + [
         (site + "/devices/d1", #"{"id":"d1","uplink":{"deviceId":"d2"},"interfaces":{"ports":[{"idx":3,"speedMbps":1000,"state":"UP","poe":{"state":"UP"}}]}}"#),
-        (site + "/devices/d2", #"{"id":"d2","interfaces":{}}"#)
-    ]).read()
+    ]).read(selection: summary.devices[0].id)
+    precondition(summary.scope != uni.scope && summary.devices.map(\.id) == uni.devices.map(\.id))
+    let rows = (1...10).map { "{\"id\":\"d\($0)\",\"features\":[\"SWITCHING\"]}" }
+    let many = [(site + "/devices?limit=100&offset=0", "{\"data\":[" + rows.joined(separator: ",") + "]}"),
+                (site + "/clients?limit=100&offset=0", #"{"data":[]}"#)]
+    let listOnly = try await ProviderFixture(.unifi, scope: "site", steps: many).read()
+    let tenth = listOnly.devices[9]
+    precondition(tenth.role == "switch")
+    let selected = try await ProviderFixture(.unifi, scope: "site", steps: many + [
+        (site + "/devices/d10", #"{"id":"d10","interfaces":{"ports":[{"idx":48,"state":"DOWN"}]}}"#)
+    ]).read(selection: tenth.id)
+    precondition(selected.ports.count == 1 && selected.ports[0].device == tenth.id && selected.ports[0].name == "48")
+    do {
+        _ = try await ProviderFixture(.unifi, scope: "site", steps: sitePages).read(selection: tenth.id)
+        preconditionFailure("A disappeared switch must not receive a detail request")
+    } catch ProviderIssue.changed {}
     let local = SampleNetwork.link(false)
     precondition(uni.devices.count == 3 && uni.devices[0].firmware == "2.5" && uni.devices[0].advisory != nil)
     precondition(uni.links.count == 1 && uni.links[0].evidence == "logical" && uni.candidate(on: local) == nil)
@@ -199,6 +269,17 @@ private func checkProviderMeraki() async throws {
     let local = SampleNetwork.link(false)
     let map = try inventory.map(on: local, confirmClient: true)
     precondition(map.attachment == "Edge · 2")
+    precondition(map.ports?.map(\.name) == ["2", "48"] && map.ports?.last?.uplink == true)
+    precondition(map.provider == "Cisco Meraki" && map.complete == false)
+    var conflict = inventory
+    conflict.links.append(.init(a: inventory.devices[3].id, portA: "Client", b: inventory.devices[0].id, portB: "2", evidence: "controller"))
+    precondition(conflict.candidate(on: local) == nil)
+    conflict = inventory
+    conflict.links[1].trunk = true
+    precondition(conflict.candidate(on: local) == nil)
+    conflict.links[1].trunk = false
+    conflict.links[1].aggregate = true
+    precondition(conflict.candidate(on: local) == nil)
     precondition(map.path(to: inventory.devices[1].id).count == 3)
     var shared = inventory
     shared.links.append(.init(a: inventory.devices[0].id, portA: "2", b: inventory.devices[3].id, portB: "Client", evidence: "controller"))
@@ -248,6 +329,154 @@ private func checkProviderSystems() async throws {
     precondition(tail.logical == true && tail.id == tailnet.devices[0].id)
 }
 
+private func checkKubernetes() async throws {
+    let nodePath = "/api/v1/nodes?includeObject=Metadata&limit=100"
+    let next = "/api/v1/nodes?continue=T_2-z&includeObject=Metadata&limit=100"
+    let podsPath = "/api/v1/namespaces/lab/pods?includeObject=Metadata&limit=100"
+    let first = """
+    {"kind":"Table","apiVersion":"meta.k8s.io/v1","metadata":{"resourceVersion":"7","continue":"T_2-z","remainingItemCount":1},
+     "columnDefinitions":[{"name":"Name"},{"name":"Status"}],"rows":[
+      {"cells":["pi-1","Ready,SchedulingDisabled"],"object":{"kind":"PartialObjectMetadata","metadata":{"name":"pi-1","uid":"n1"}}}]}
+    """
+    let second = """
+    {"kind":"Table","apiVersion":"meta.k8s.io/v1","metadata":{"resourceVersion":"7"},
+     "columnDefinitions":[{"name":"Status"},{"name":"Name"}],"rows":[
+      {"cells":["NotReady","pi-2"],"object":{"kind":"PartialObjectMetadata","metadata":{"name":"pi-2","uid":"n2"}}}]}
+    """
+    let pods = """
+    {"kind":"Table","apiVersion":"meta.k8s.io/v1","metadata":{"resourceVersion":"9"},
+     "columnDefinitions":[{"name":"Name"},{"name":"Ready"},{"name":"Status"},{"name":"Node"}],"rows":[
+      {"cells":["printer","1/1","Running","pi-1"],"object":{"kind":"PartialObjectMetadata","metadata":{
+        "name":"printer","uid":"p1","namespace":"lab","annotations":{"hidden":"discard-this"}}}},
+      {"cells":["worker","0/1","Pending","<none>"],"object":{"kind":"PartialObjectMetadata","metadata":{
+        "name":"worker","uid":"p2","namespace":"lab"}}}]}
+    """
+    let fixture = try ProviderFixture(.kubernetes, scope: "lab", steps: [(nodePath, first), (next, second), (podsPath, pods)])
+    let inventory = try await fixture.read()
+    precondition(inventory.devices.map(\.availability) == ["Ready", "Not ready", "Running", "Pending"])
+    precondition(inventory.links.count == 1 && inventory.links[0].evidence == "logical")
+    precondition(inventory.links[0].a == inventory.devices[0].id && inventory.links[0].b == inventory.devices[2].id)
+    let map = try inventory.map(on: SampleNetwork.link(false), confirmClient: false)
+    let serialized = String(decoding: try JSONEncoder().encode(map), as: UTF8.self)
+    precondition(!serialized.contains("discard-this") && !serialized.contains("T_2-z") && map.attachment == nil)
+    for name in ["", "Lab", "-lab", "lab.test", "lab-", "lab/path", String(repeating: "a", count: 64)] {
+        precondition((try? ProviderFixture(.kubernetes, scope: name, steps: [])) == nil)
+    }
+    for invalid in [first.replacingOccurrences(of: "T_2-z", with: "https://other.example"),
+                    first.replacingOccurrences(of: "T_2-z", with: ""), "{}", #"{"kind":"NodeList","items":[]}"#] {
+        do {
+            _ = try await ProviderFixture(.kubernetes, scope: "lab", steps: [(nodePath, invalid)]).read()
+            preconditionFailure("Incomplete or malformed node table")
+        } catch ProviderIssue.format {}
+    }
+    for invalid in [pods.replacingOccurrences(of: "lab", with: "other"),
+                    pods.replacingOccurrences(of: "PartialObjectMetadata", with: "Pod"),
+                    pods.replacingOccurrences(of: "p1", with: "p2")] {
+        do {
+            _ = try await ProviderFixture(.kubernetes, scope: "lab", steps: [(nodePath, second), (podsPath, invalid)]).read()
+            preconditionFailure("Wrong namespace, duplicate UID or unsafe payload")
+        } catch ProviderIssue.format {}
+    }
+    do {
+        _ = try await ProviderReader(fixture.credential) { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 403, httpVersion: nil, headerFields: nil)!, Data())
+        }.read()
+        preconditionFailure("Namespace access refused")
+    } catch ProviderIssue.http(403) {}
+
+    let task = Task {
+        try await ProviderReader(fixture.credential) { request in
+            withUnsafeCurrentTask { $0?.cancel() }
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                           headerFields: ["Content-Type": "application/json"])!
+            return (response, Data(first.utf8))
+        }.read()
+    }
+    do { _ = try await task.value; preconditionFailure("Canceled read must not fetch the next page") }
+    catch is CancellationError {}
+}
+
+private func checkHomeAssistant() async throws {
+    let fixture = try ProviderFixture(.homeAssistant, steps: [])
+    let url = try HomeAssistantInventory.endpoint(fixture.profile)
+    precondition(url.absoluteString == "wss://controller.example:9443/api/websocket")
+    precondition((try? fixture.credential.request(["api", "states"])) == nil)
+    for other in ["https://other.example:9443/api/websocket", "ws://controller.example:9443/api/websocket",
+                  "wss://controller.example:9443/other", "wss://controller.example/api/websocket"] {
+        precondition(!HomeAssistantInventory.matches(URL(string: other), expected: url))
+    }
+    let areas = #"[{"area_id":"a1","name":"Desk"}]"#
+    let devices = """
+    [{"id":"d1","name":"Bridge"},{"id":"d2","name":"Lamp","area_id":"a1","via_device_id":"d1","sw_version":"v2"}]
+    """
+    let entities = """
+    [{"id":"e1","entity_id":"light.desk","device_id":"d2","name":"Desk light"},
+     {"id":"e2","entity_id":"camera.desk","device_id":"d2","name":"omit-camera"},
+     {"id":"e3","entity_id":"person.sample","name":"omit-person"}]
+    """
+    let hello = #"{"type":"auth_required"}"#
+    let auth = #"{"type":"auth_ok"}"#
+    func registry(_ id: Int, _ values: String) -> String {
+        "{\"id\":\(id),\"type\":\"result\",\"success\":true,\"result\":\(values)}"
+    }
+    let success = [hello, auth, registry(1, areas), registry(2, devices),
+                   registry(3, entities.replacingOccurrences(of: "\"e1\"", with: "\"e1\",\"unique_id\":\"omit-identifier\""))]
+    func exercise(_ messages: [String]) async throws -> ProviderInventory {
+        var step = 0
+        let result = try await HomeAssistantInventory.read(fixture.credential) { request in
+            precondition(step < messages.count)
+            if let request {
+                let command = try JSONSerialization.jsonObject(with: Data(request.utf8)) as! ProviderRow
+                if step == 1 {
+                    precondition(command.exact("type") == "auth" && command.exact("access_token") == ProviderFixture.key)
+                } else {
+                    let type = ["config/area_registry/list", "config/device_registry/list", "config/entity_registry/list"][step - 2]
+                    precondition(Set(command.keys) == ["id", "type"] && command.exact("type") == type)
+                    precondition(command.exact("id") == String(step - 1) && !request.contains(ProviderFixture.key))
+                }
+            } else { precondition(step == 0) }
+            defer { step += 1 }
+            return Data(messages[step].utf8)
+        }
+        precondition(step == 5)
+        return result
+    }
+    let live = try await exercise(success)
+    precondition(live.devices.map(\.role) == ["bridge", "device", "entity"])
+    precondition(live.devices[2].area == "Desk" && live.devices[1].firmware == "v2")
+    precondition(live.links.count == 2 && live.links.allSatisfy { $0.evidence == "logical" })
+    let map = try live.map(on: SampleNetwork.link(false), confirmClient: false)
+    let serialized = String(decoding: try JSONEncoder().encode(map), as: UTF8.self)
+    precondition(!serialized.contains("omit-") && !serialized.contains(ProviderFixture.key) && !serialized.contains("light.desk"))
+    do { _ = try await exercise([hello, #"{"type":"auth_invalid"}"#]); preconditionFailure() }
+    catch ProviderIssue.http(401) {}
+    do {
+        _ = try await exercise([hello, auth, #"{"id":1,"type":"result","success":false,"error":{"code":"unauthorized"}}"#])
+        preconditionFailure()
+    } catch ProviderIssue.http(403) {}
+    for responses in [["{}"], [hello, auth, registry(2, areas)], [hello, auth, registry(1, "{}")],
+                      [hello, auth, registry(1, areas), registry(2, devices), registry(3, "[{}]")]] {
+        do { _ = try await exercise(responses); preconditionFailure("Malformed registry") }
+        catch ProviderIssue.format {}
+    }
+    let file = """
+    {"version":1,"source":"demo-house","observed":"2026-01-15T12:00:00Z",
+     "areas":\(areas),"devices":\(devices),"entities":\(entities)}
+    """
+    let local = try HomeAssistantInventory.parse(Data(file.utf8))
+    precondition(local.scope != live.scope && local.observed == ISO8601DateFormatter().date(from: "2026-01-15T12:00:00Z"))
+    precondition(local.devices.map(\.name) == live.devices.map(\.name))
+    let copy = try HomeAssistantInventory.parse(Data(file.utf8))
+    precondition(local.devices == copy.devices && local.scope == copy.scope)
+    for invalid in [file.replacingOccurrences(of: "\"e1\"", with: "\"e1\",\"state\":\"on\""),
+                    file.replacingOccurrences(of: "\"d2\"", with: "\"d1\""),
+                    file.replacingOccurrences(of: "2026", with: "3000"),
+                    file.replacingOccurrences(of: "Desk light", with: "Desk\\nlight"), "{}"] {
+        precondition((try? HomeAssistantInventory.parse(Data(invalid.utf8))) == nil)
+    }
+    precondition((try? HomeAssistantInventory.parse(Data(repeating: 0, count: 1_048_577))) == nil)
+}
+
 private func checkProviderFailures() async throws {
     let base = "/api/v2/tailnet/-/devices"
     for payload in ["{}", "<html>", #"{"devices":[{}]}"#, #"{"devices":[{"id":"a"},{"id":"a"}]}"#] {
@@ -257,6 +486,15 @@ private func checkProviderFailures() async throws {
         } catch ProviderIssue.format {}
     }
     let page = "/proxy/network/integration/v1/sites/s/devices?limit=100&offset=0"
+    for last in [#"{"data":[]}"#, #"{"data":[],"totalCount":1}"#, #"{"data":[],"totalCount":"bad"}"#] {
+        do {
+            _ = try await ProviderFixture(.unifi, scope: "s", steps: [
+                (page, #"{"data":[{"id":"first"}],"totalCount":2}"#),
+                (page.replacingOccurrences(of: "offset=0", with: "offset=1"), last)
+            ]).read()
+            preconditionFailure("Partial inventory must not replace an earlier observation")
+        } catch ProviderIssue.format {}
+    }
     do {
         _ = try await ProviderFixture(.unifi, scope: "s", steps: [(page, #"{"data":[],"totalCount":512}"#)]).read()
         preconditionFailure("Expected page limit")
@@ -295,14 +533,17 @@ func testProviders() throws {
     Task.detached {
         defer { run.done.signal() }
         do {
+            try await checkProviderScoping()
             try await checkProviderAccess()
             try await checkProviderControllers()
             try await checkProviderMeraki()
             try await checkProviderSystems()
+            try await checkKubernetes()
+            try await checkHomeAssistant()
             try await checkProviderFailures()
         } catch { run.failure = error }
     }
     precondition(run.done.wait(timeout: .now() + 30) == .success)
     if let error = run.failure { throw error }
-    print("PASS seven offline provider fixtures, read-only destinations, pagination, evidence and explicit Mac matching")
+    print("PASS nine offline provider fixtures, read-only destinations, pagination, evidence and explicit Mac matching")
 }

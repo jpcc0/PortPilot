@@ -66,7 +66,8 @@ extension ProviderReader {
             let rate = (row["trafficInKbps"] as? ProviderRow)?.field("total")
             let current = ProviderPort(device: unit, name: name, state: row.field("status"), speed: row.field("speed"),
                                        vlan: config?.field("vlan"), poe: info.isEmpty ? nil : clean(info),
-                                       utilization: rate.map { clean($0 + " kb/s avg · 1 h") }, uplink: row.flag("isUplink") == true)
+                                       utilization: rate.map { clean($0 + " kb/s avg · 1 h") }, uplink: row.flag("isUplink") == true,
+                                       trunk: config?.field("type").map { $0 == "trunk" })
             try port(current)
             guard current.state == "Connected", let report = row["lldp"] as? ProviderRow,
                   let chassis = report.exact("chassisId")?.lowercased(), let remote = report.exact("portId") else {

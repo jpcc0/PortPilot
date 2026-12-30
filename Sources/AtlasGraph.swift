@@ -35,7 +35,9 @@ struct AtlasGraph {
             case "access point", "access_point": self = .ap
             case "raspberry pi", "raspberrypi": self = .pi
             case "nas": self = .storage
-            case "k8s": self = .kubernetes
+            case "k8s", "kubernetes node": self = .kubernetes
+            case "workload": self = .container
+            case "bridge": self = .dock
             case "tailnet device": self = .tailnet
             case "virtual machine": self = .vm
             default: self = Self(rawValue: input.lowercased()) ?? .unknown
@@ -115,8 +117,8 @@ struct AtlasGraph {
     func links(_ id: String) -> [Edge] { incident[id, default: []].map { edges[$0] } }
 
     /// Reject broken, duplicate or cyclic associations instead of drawing a guessed cable.
-    static func accessories(_ records: [Record], for name: String) -> [Record] {
-        let live = records.filter { $0.connected && !$0.device.token.isEmpty }
+    static func accessories(_ records: [Record], for name: String, saved: Bool = false) -> [Record] {
+        let live = records.filter { $0.connected && (saved || !$0.device.token.isEmpty) }
         let matches = live.filter { $0.device.networks.contains(name) }
         guard matches.count == 1, var current = matches.first else { return [] }
         var chain = [current]

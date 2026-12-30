@@ -31,7 +31,20 @@ struct Incident: Codable, Identifiable {
     var advice: String
     var recordID: UUID?
     var profileID: UUID?
-    var key: String { [domain.rawValue, recordID?.uuidString ?? subject, title, old, new].joined(separator: "\u{1f}") }
+    var environmentID: UUID? = nil
+    var sessionID: UUID? = nil
+    var referenceID: UUID? = nil
+    var interfaceID: String? = nil
+    var outcome: CheckOutcome? = nil
+    var field: String? = nil
+    var sourceDate: Date? = nil
+    var sourceScope: String? = nil
+    var maintenance: Bool? = nil
+    var restoredID: UUID? = nil
+    var key: String {
+        [environmentID?.uuidString, referenceID?.uuidString, domain.rawValue, recordID?.uuidString ?? subject,
+         field ?? title, old, new].compactMap { $0 }.joined(separator: "\u{1f}")
+    }
 
     static func hardware(_ event: Event, previous: Device?, name: String) -> Incident {
         let description: (Device?) -> String = { device in
@@ -89,25 +102,71 @@ struct Incident: Codable, Identifiable {
         case "IPv4 / prefix", "IPv6 / prefix", "Address method":
             level = .notice
             impact = "DHCP renewal or a privacy address may explain the change."
-        case "Reported switch port", "LLDP neighbor", "Port assignment", "VLAN", "Availability", "Firmware", "Port speed", "Infrastructure added", "Missing from inventory":
+        case "Reported switch port", "LLDP neighbor", "Port assignment", "Port assignment added", "Port assignment removed", "VLAN", "Availability", "Firmware", "Port speed", "Infrastructure added", "Newly observed device", "Missing from inventory":
             domain = .infrastructure
             evidence = name == "LLDP neighbor" ? "LLDP report" : "Infrastructure report · " + (state.infrastructure?.observed ?? "No timestamp")
             confidence = "Reported association"
             impact = "The reported attachment, device state or network segment differs."
             advice = "Confirm the report time, port assignment and change record with the operator."
+            switch name {
+            case "Firmware":
+                impact = "A firmware revision can change features or compatibility."
+                advice = "Compare the reported version with the vendor release notes and planned updates."
+            case "VLAN":
+                impact = "Network access can differ between VLANs."
+                advice = "Verify the port profile and expected VLAN with the switch administrator."
+            case "Infrastructure added", "Newly observed device":
+                impact = "Another device is visible in this report. Source permissions or coverage can change what is shown."
+                advice = "Check the inventory and any recently paired devices with the owner."
+                if state.infrastructure?.provider?.hasPrefix("Home Assistant") == true {
+                    impact = "Home Assistant now lists this item. A bridge or permission change can expose it without a new Ethernet connection."
+                    advice = "Compare the device and bridge in Home Assistant with the owner’s recent pairings."
+                }
+            case "Missing from inventory":
+                impact = "The device is absent from this report. Its reachability is unknown."
+            case "Port speed":
+                level = .notice
+                impact = "A slower negotiated speed may limit transfers."
+                advice = "Try a known-good cable and check the negotiated rate again."
+            default: break
+            }
         default: break
         }
-        let standalone = ["New advertisement", "Service no longer seen", "Infrastructure added", "Missing from inventory"]
+        let standalone = ["New advertisement", "Service no longer seen", "Infrastructure added", "Missing from inventory",
+                          "Newly observed device", "Port assignment added", "Port assignment removed"]
+        let subject: String
+        switch name {
+        case "Infrastructure added", "Newly observed device": subject = change.new
+        case "Missing from inventory": subject = change.old
+        default: subject = target.isEmpty ? state.link.id : target
+        }
+        let map = domain == .infrastructure && name != "LLDP neighbor" ? state.infrastructure : nil
+        let observed = map?.date ?? (name == "LLDP neighbor" ? state.neighborDate :
+            (domain == .network && evidence.hasPrefix("Bonjour") ? state.servicesDate : nil))
         return Incident(date: state.date, domain: domain, level: level, title: standalone.contains(name) ? name : name + " changed",
-                        subject: target.isEmpty ? state.link.id : target, old: change.old, new: change.new,
-                        evidence: evidence + " · " + source, confidence: confidence, impact: impact, advice: advice)
+                        subject: subject, old: change.old, new: change.new,
+                        evidence: evidence + " · " + source, confidence: confidence, impact: impact, advice: advice,
+                        interfaceID: state.link.id, field: change.key ?? change.field,
+                        sourceDate: observed ?? state.linkDate ?? state.date, sourceScope: map?.scope)
     }
+}
+
+enum CheckOutcome: String, Codable {
+    case unverified = "Unverified", changed = "Still changed", recovered = "Recovered", matching = "Matches reference"
+}
+
+struct ReviewPolicy: Codable {
+    var deviceMutes: [String: Date] = [:]
+    var notifications = true
+    var maintenanceUntil: Date? = nil
+    func maintenance(at date: Date) -> Bool { maintenanceUntil.map { $0 > date } ?? false }
 }
 
 struct Mark: Codable {
     var acknowledged = false
     var bookmark = false
     var note = ""
+    var snoozedUntil: Date? = nil
 }
 
 struct SavedPlace: Identifiable, Codable {
@@ -118,6 +177,9 @@ struct SavedPlace: Identifiable, Codable {
     var date: Date
     var network: NetworkSnapshot?
     var records: [Record]
+    var environmentID: UUID? = nil
+    var sessionID: UUID? = nil
+    var groupID: UUID { environmentID ?? id }
 
     func reasons(_ current: NetworkSnapshot?, live: [Record]) -> [String] {
         var matches = [String]()
@@ -133,7 +195,9 @@ struct SavedPlace: Identifiable, Codable {
     func compare(_ snapshot: NetworkSnapshot?, journal: Journal) -> [NetworkSnapshot.Change] {
         var result = [NetworkSnapshot.Change]()
         if let expected = network {
-            if let now = snapshot {
+            if let now = snapshot, let environment = now.environmentID, groupID != environment {
+                result.append(.init(field: "Network", old: expected.link.id, new: "Unavailable in this environment"))
+            } else if let now = snapshot {
                 result += now.changes(from: expected)
                 for field in now.unavailable(from: expected) {
                     result.append(.init(field: field.capitalized, old: "Observed", new: "Unavailable"))
@@ -176,39 +240,137 @@ struct Casebook: Codable {
     var activeInterfaces = [String]()
     var primary: String?
 
+    var context: ReviewContext? = nil
+
+    // Optional fields allow the original, unversioned document to be read directly.
+    private var journalScopes: [String: JournalScope]? = nil
+    private var policies: [String: ReviewPolicy]? = nil
+    private var interfaceEnvironment: UUID? = nil
+    private var activeByEnvironment: [String: Set<String>]? = nil
+    private var pending: [String: [String: UUID]]? = nil
+    private var inventory: [String: PortMap]? = nil
+
+    init() {}
+
+    private struct JournalScope: Codable {
+        var environmentID: UUID?
+        var sessionID: UUID?
+        var maintenance: Bool
+    }
+
+    private var environment: String { context?.environmentID?.uuidString ?? "unassigned" }
+
+    private func scope(_ interface: String) -> String {
+        (context?.environmentID.map { $0.uuidString + "/" } ?? "") + interface
+    }
+
+    func previous(on interface: String) -> NetworkSnapshot? { prior[scope(interface)] }
+
+    var policy: ReviewPolicy {
+        get { policies?[environment] ?? ReviewPolicy() }
+        set {
+            if policies == nil { policies = [:] }
+            let key = environment
+            policies?[key] = newValue
+        }
+    }
+
+    func permitsNotifications(at date: Date) -> Bool {
+        policy.notifications && !policy.maintenance(at: date)
+    }
+
+    func canAlert(_ entry: Incident, at date: Date) -> Bool {
+        guard permitsNotifications(at: date), entry.environmentID == context?.environmentID,
+              entry.maintenance != true, entry.sessionID == context?.sessionID,
+              marks[entry.id.uuidString]?.acknowledged != true else { return false }
+        return snoozedUntil(entry, at: date) == nil
+    }
+
+    func snoozedUntil(_ entry: Incident, at date: Date) -> Date? {
+        let muted = marks.compactMapValues { mark -> Date? in
+            guard let until = mark.snoozedUntil, until > date else { return nil }
+            return until
+        }
+        guard !muted.isEmpty else { return nil }
+        return events.lazy.filter { muted[$0.id.uuidString] != nil && $0.key == entry.key }
+            .compactMap { muted[$0.id.uuidString] }.max()
+    }
+
+    private func attribute(_ event: Incident) -> Incident {
+        var row = event
+        row.environmentID = context?.environmentID
+        row.sessionID = context?.sessionID
+        row.maintenance = policy.maintenance(at: event.date)
+        return row
+    }
+
+    /// Sidecar membership leaves immutable journal records, including Blackbox IDs, intact.
+    mutating func registerJournal(_ journal: Journal) {
+        if journalScopes == nil { journalScopes = [:] }
+        let policy = self.policy
+        for event in journal.events where journalScopes?[event.id.uuidString] == nil {
+            journalScopes?[event.id.uuidString] = JournalScope(environmentID: context?.environmentID,
+                sessionID: context?.sessionID, maintenance: policy.maintenance(at: event.utc))
+        }
+    }
+
+    func history(_ journal: Journal, in environmentID: UUID?) -> [Incident] {
+        history(journal).filter { $0.environmentID == environmentID }
+    }
+
     func history(_ journal: Journal) -> [Incident] {
         var result = events
-        var previous = [UUID: Device]()
-        let labels = Dictionary(uniqueKeysWithValues: journal.records.map { ($0.id, $0.name) })
+        var previous = [String: Device]()
+        let labels = Dictionary(journal.records.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         for event in journal.events {
-            result.append(.hardware(event, previous: event.recordID.flatMap { previous[$0] },
-                                    name: event.recordID.flatMap { labels[$0] } ?? "Monitor"))
-            if let id = event.recordID, let device = event.device { previous[id] = device }
+            let association = journalScopes?[event.id.uuidString]
+            let prefix = association?.environmentID?.uuidString ?? "unassigned"
+            let identity = event.recordID.map { prefix + "/" + $0.uuidString }
+            var row = Incident.hardware(event, previous: identity.flatMap { previous[$0] },
+                                        name: event.recordID.flatMap { labels[$0] } ?? "Monitor")
+            row.environmentID = association?.environmentID
+            row.sessionID = association?.sessionID
+            row.maintenance = association?.maintenance
+            result.append(row)
+            if let key = identity, let device = event.device { previous[key] = device }
         }
         return result.reversed().sorted { $0.date > $1.date }
     }
 
     mutating func observeHardware(_ journal: Journal, at date: Date) {
+        registerJournal(journal)
+        let last = context?.environmentID == nil ? activeHardware : (activeByEnvironment?[environment] ?? [])
         var active = Set<String>()
         for root in journal.live where root.parent == nil {
             for change in journal.findings(for: root.id) {
                 guard let record = journal.record(change.recordID) else { continue }
-                let row = Incident.finding(change, record: record, date: date)
-                if active.insert(row.key).inserted && !activeHardware.contains(row.key) { events.append(row) }
+                let row = attribute(Incident.finding(change, record: record, date: date))
+                if active.insert(row.key).inserted && !last.contains(row.key) { events.append(row) }
             }
         }
         for item in journal.records where !item.connected && item.parent == nil && journal.baseline(item.id) != nil {
-            let entry = Incident(date: date, domain: .hardware, level: .notice, title: "Approved accessory absent",
+            let entry = attribute(Incident(date: date, domain: .hardware, level: .notice, title: "Approved accessory absent",
                 subject: item.name, old: item.device.functions, new: "Disconnected",
                 evidence: "Hardware inventory · last seen on " + item.device.path, confidence: "Last known arrangement",
                 impact: "Functions provided by this accessory are no longer available.",
-                advice: "If this was unexpected, check the dock, cable and power.", recordID: item.id)
-            if active.insert(entry.key).inserted && !activeHardware.contains(entry.key) { events.append(entry) }
+                advice: "If this was unexpected, check the dock, cable and power.", recordID: item.id))
+            if active.insert(entry.key).inserted && !last.contains(entry.key) { events.append(entry) }
         }
-        activeHardware = active
+        if context?.environmentID == nil { activeHardware = active }
+        else {
+            if activeByEnvironment == nil { activeByEnvironment = [:] }
+            let key = environment
+            activeByEnvironment?[key] = active
+        }
     }
 
     mutating func observeLinks(_ rows: [LinkState], at date: Date) {
+        if interfaceEnvironment != context?.environmentID {
+            activeInterfaces = []
+            primary = nil
+            interfaceEnvironment = context?.environmentID
+        }
+        let first = events.endIndex
         let current = rows.filter { !$0.addresses.isEmpty }.map(\.id).sorted()
         for id in Set(activeInterfaces).symmetricDifference(current).sorted() {
             let up = current.contains(id)
@@ -228,15 +390,38 @@ struct Casebook: Codable {
                 confidence: "Direct local observation", impact: "The default route may use a different interface.",
                 advice: "Confirm service order and active VPNs."))
         }
+        for index in first..<events.endIndex { events[index] = attribute(events[index]) }
         activeInterfaces = current
         primary = route
     }
 
+    // Compare the local link even when the provider changes. Never carry a previous
+    // provider's nodes into that comparison, even on the same BSD interface.
+    private func inventoryKey(_ value: NetworkSnapshot) -> String? {
+        guard let map = value.infrastructure, let source = map.scope, !source.isEmpty else { return nil }
+        return [scope(value.link.id), map.provider ?? "", source].joined(separator: "\u{1f}")
+    }
+
     @discardableResult mutating func observeNetwork(_ value: NetworkSnapshot, baseline: NetworkSnapshot?) -> [Incident] {
         let id = value.link.id
-        let previous = prior[id]
+        let interface = scope(id)
+        guard value.environmentID == context?.environmentID,
+              value.sessionID == nil || value.sessionID == context?.sessionID else { return [] }
+        var previous = prior[interface]
+        if let previous = previous, previous.date > value.date { return [] }
+        var value = value
+        let source = inventoryKey(value)
+        if let source = source, let stored = inventory?[source] {
+            previous?.infrastructure = stored
+            previous?.attachment = stored.attachment
+            // Older imports remain available in source history. They cannot
+            // supersede a later reading or generate reverse move events.
+            if let old = stored.date, let new = value.infrastructure?.date, new < old {
+                value.infrastructure = nil
+                value.attachment = nil
+            }
+        }
         var additions = [Incident]()
-        var keys = Set<String>()
         if previous == nil {
             for (name, detail) in [("Address observed", value.link.addresses.joined(separator: ", ")),
                                    ("Gateway observed", value.link.gateways.joined(separator: ", ")),
@@ -247,63 +432,121 @@ struct Casebook: Codable {
             }
         }
         if let map = value.infrastructure, map != previous?.infrastructure {
-            additions.append(Incident(date: value.date, domain: .infrastructure, level: .info, title: "Switch information received", subject: id,
-                old: previous?.attachment ?? "No earlier attachment", new: map.attachment ?? "\(map.nodes.count) stations",
+            additions.append(Incident(date: value.date, domain: .infrastructure, level: .info, title: "Inventory received", subject: id,
+                old: previous?.infrastructure?.scope == map.scope && map.scope != nil
+                    ? (previous?.infrastructure?.attachment ?? "No earlier attachment") : "No comparable report",
+                new: map.attachment ?? "\(map.nodes.count) stations",
                 evidence: "Inventory · " + map.observed, confidence: "Supplied report",
-                impact: "This snapshot adds infrastructure context.", advice: "Review the source and observation time."))
-        }
-        let reference = baseline.flatMap { $0.link.id == id ? $0 : nil }
-        let differences = reference.map { value.changes(from: $0) } ?? []
-        let changed = Set(differences.map(\.field))
-        if reference != nil {
-            for change in differences {
-                let entry = Incident.network(change, state: value, source: "Saved connection")
-                if keys.insert(entry.key).inserted && activeNetwork[id]?.contains(entry.key) != true { additions.append(entry) }
+                impact: "This snapshot adds infrastructure context.", advice: "Review the source and observation time.",
+                interfaceID: id, sourceDate: map.date, sourceScope: map.scope))
+            if let source = source {
+                if inventory == nil { inventory = [:] }
+                inventory?[source] = map
             }
         }
-        if let previous = previous {
-            for change in value.changes(from: previous) {
-                var entry = Incident.network(change, state: value, source: "Previous observation")
-                if additions.contains(where: { $0.title == entry.title && $0.subject == entry.subject && $0.new == entry.new }) { continue }
-                if reference != nil, !changed.contains(change.field), !change.field.contains("advertisement"), !change.field.contains("seen"), entry.domain != .infrastructure {
-                    entry.level = .info
-                    entry.title = "Restored · " + entry.title
-                }
+        var handled = Set<String>()
+        if let saved = baseline, saved.link.id == id, saved.environmentID == context?.environmentID {
+            // An absent field conveys no information about whether a previously
+            // reported difference was corrected. Keep its identity across gaps.
+            let reference = interface + "/" + saved.id.uuidString
+            var open = pending?[reference] ?? [:]
+            for change in value.changes(from: saved) {
+                let key = change.key ?? change.field
+                guard handled.insert(key).inserted else { continue }
+                var entry = Incident.network(change, state: value, source: "Saved connection")
+                entry.referenceID = saved.id
+                if let priorID = open[key], let last = events.last(where: { $0.id == priorID }),
+                   last.new == entry.new && last.old == entry.old { continue }
+                open[key] = entry.id
                 additions.append(entry)
             }
+            if !open.isEmpty {
+                for key in value.confirmedFields(from: saved).sorted() where !handled.contains(key) {
+                    guard let eventID = open[key], let last = events.last(where: { $0.id == eventID }) else { continue }
+                    let date: Date?
+                    if key == "LLDP neighbor" { date = value.neighborDate }
+                    else if last.domain == .infrastructure { date = value.infrastructure?.date }
+                    else if last.evidence.hasPrefix("Bonjour") { date = value.servicesDate }
+                    else { date = value.linkDate ?? value.date }
+                    guard let date = date, date >= (last.sourceDate ?? last.date) else { continue }
+                    let restored = Incident(date: value.date, domain: last.domain, level: .info,
+                        title: "Restored · " + last.title, subject: last.subject, old: last.new, new: last.old,
+                        evidence: last.domain == .infrastructure ? "Comparable report · saved connection" : "Comparable observation · saved connection",
+                        confidence: last.confidence, impact: "This reading matches the saved value again.",
+                        advice: "Verify the other changed conditions independently.", referenceID: saved.id, interfaceID: id, field: key,
+                        sourceDate: date, sourceScope: last.sourceScope, restoredID: eventID)
+                    additions.append(restored)
+                    open[key] = nil
+                    handled.insert(key)
+                }
+            }
+            if pending == nil { pending = [:] }
+            pending?[reference] = open.isEmpty ? nil : open
         }
-        activeNetwork[id] = keys
-        prior[id] = value
-        events.append(contentsOf: additions)
-        return additions
+        if let previous = previous {
+            for change in value.changes(from: previous) where !handled.contains(change.key ?? change.field) {
+                additions.append(Incident.network(change, state: value, source: "Previous observation"))
+            }
+        }
+        prior[interface] = value
+        let stamped = additions.map(attribute)
+        events.append(contentsOf: stamped)
+        return stamped
+    }
+
+    /// A check records a separate observation. It cannot modify an approval,
+    /// acknowledge a finding or resolve one without a comparable reading.
+    mutating func recordCheck(_ result: String, at date: Date, reference: UUID?, interface: String) {
+        var outcome = CheckOutcome(rawValue: result) ?? .unverified
+        let last = events.last { $0.environmentID == context?.environmentID && $0.sessionID == context?.sessionID &&
+            $0.referenceID == reference && $0.interfaceID == interface && $0.outcome == nil }
+        if let reference {
+            let key = scope(interface) + "/" + reference.uuidString
+            let open = pending?[key]?.isEmpty == false
+            if (outcome == .recovered && last?.restoredID == nil) ||
+                (open && (outcome == .recovered || outcome == .matching)) { outcome = .unverified }
+        } else { outcome = .unverified }
+        if let row = events.last, row.outcome == outcome, row.date == date, row.interfaceID == interface,
+           row.environmentID == context?.environmentID, row.referenceID == reference, row.sessionID == context?.sessionID { return }
+        let entry = Incident(date: date, domain: .network, level: .info, title: "Connection rechecked", subject: interface,
+            old: "Saved connection", new: outcome.rawValue, evidence: "Explicit local recheck",
+            confidence: outcome == .unverified ? "Incomplete evidence" : "Comparable readings",
+            impact: outcome == .unverified ? "At least one required reading could not be compared." :
+                "This result describes the readings available at the time of the check.",
+            advice: "Inspect each changed source and its observation time before making adjustments.",
+            referenceID: reference, interfaceID: interface, outcome: outcome, sourceDate: date)
+        events.append(attribute(entry))
     }
 
     mutating func trim(before cutoff: Date, hardware: Journal) {
         events.removeAll { $0.date < cutoff }
         let retained = Set(events.map { $0.id.uuidString } + hardware.events.map { $0.id.uuidString })
         marks = marks.filter { retained.contains($0.key) }
+        journalScopes = journalScopes?.filter { retained.contains($0.key) }
+        let retainedHardware = Set(events.lazy.filter { $0.domain == .hardware }.map(\.key))
+        activeHardware.formIntersection(retainedHardware)
+        activeByEnvironment = activeByEnvironment?.mapValues { $0.intersection(retainedHardware) }
+        let known = Set(hardware.records.map { $0.id.uuidString })
+        policies = policies?.mapValues { saved in
+            var policy = saved
+            policy.deviceMutes = saved.deviceMutes.filter { known.contains($0.key) && $0.value > cutoff }
+            return policy
+        }
         prior = prior.filter { $0.value.date >= cutoff }
+        inventory = inventory?.filter { ($0.value.date ?? .distantPast) >= cutoff }
         activeNetwork = activeNetwork.filter { prior[$0.key] != nil }
+        pending = pending?.compactMapValues { references in
+            let kept = references.filter { retained.contains($0.value.uuidString) }
+            return kept.isEmpty ? nil : kept
+        }
     }
 
     func suggestion(current: NetworkSnapshot?, hardware: [Record]) -> SavedPlace? {
-        var seen = Set<String>()
-        let candidates = places.reversed().filter { seen.insert($0.name).inserted }.map {
+        var seen = Set<UUID>()
+        let candidates = places.reversed().filter { seen.insert($0.groupID).inserted }.map {
             ($0, $0.reasons(current, live: hardware).count)
         }.sorted { $0.1 > $1.1 }
         guard let first = candidates.first, first.1 >= 2, candidates.dropFirst().first?.1 != first.1 else { return nil }
         return first.0
-    }
-}
-
-struct IncidentStore {
-    let url: URL
-    func read() throws -> Casebook {
-        guard FileManager.default.fileExists(atPath: url.path) else { return Casebook() }
-        return try JSONDecoder().decode(Casebook.self, from: Data(contentsOf: url))
-    }
-    func save(_ data: Casebook) throws {
-        try JSONEncoder().encode(data).write(to: url, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 }

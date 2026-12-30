@@ -17,6 +17,9 @@ final class NetworkWatch {
     }
 
     func start(_ update: @escaping () -> Void) {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         stop()
         let target = Context(self)
         var context = SCDynamicStoreContext(version: 0, info: Unmanaged.passUnretained(target).toOpaque(),
@@ -67,6 +70,7 @@ final class NetworkWatch {
 }
 
 enum Scenario: String, CaseIterable {
+    case slowMove = "Move to 14 at 100 Mb/s"
     case suite = "All network changes", speed = "Ethernet slows", gateway = "Gateway changes", dns = "DNS changes"
     case port = "Switch port moves", vlan = "VLAN changes", offline = "Access point offline"
     case service = "Printer stops advertising", normal = "Restore network"

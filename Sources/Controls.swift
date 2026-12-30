@@ -45,32 +45,35 @@ struct EditView: View {
 
 struct SettingsView: View {
     @ObservedObject var app: Pilot
-    @State private var login = SMAppService.mainApp.status == .enabled
+    @State private var login = false
     @State private var error: String?
     var body: some View {
         Form {
             Section("General") {
                 Toggle("Open PortPilot at login", isOn: Binding(get: { login }, set: setLogin))
-                if SMAppService.mainApp.status == .requiresApproval {
+                if !app.demo && SMAppService.mainApp.status == .requiresApproval {
                     Button("Open Login Items Settings") { SMAppService.openSystemSettingsLoginItems() }
                 }
                 Toggle("Show review count in menu bar", isOn: $app.showCount).onChange(of: app.showCount) { _ in app.settings() }
                 Toggle("Include internal accessories", isOn: $app.showInternal).onChange(of: app.showInternal) { _ in app.settings() }
             }
+            .disabled(app.demo)
             Section("Review") {
                 Toggle("Notify me about changes", isOn: Binding(get: { app.notify }, set: app.requestNotifications))
-                Text("Notifications omit accessory names. Mute individual devices from their actions menu.").font(.callout).foregroundColor(.secondary)
+                Text(app.demo ? "Settings are read-only in the sample. Switch to this Mac to change them." : "Mute a device in its actions menu or set maintenance in Security.").font(.callout).foregroundColor(.secondary)
                 if let warning = app.warning { Text(warning).foregroundColor(amber) }
             }
+            .disabled(app.demo)
             Section("Local history") {
                 Picker("Keep observations", selection: $app.retention) {
                     Text("7 days").tag(7); Text("30 days").tag(30); Text("90 days").tag(90); Text("Until deleted").tag(0)
-                }.onChange(of: app.retention) { _ in app.settings() }
+                }.disabled(app.demo).onChange(of: app.retention) { _ in app.settings() }
                 Text("Local history includes names, network addresses and reports used in Topology. Files are plain text on this Mac. Saved versions stay until deleted.").font(.callout).foregroundColor(.secondary)
                 Button(app.demo ? "Delete sample history…" : "Delete history…") { app.closeNetwork(); app.showWindow?(); app.present(.clear) }
             }
             if let error = error { Text(error).foregroundColor(amber) }
         }.formStyle(.grouped).frame(width: 490, height: 548)
+            .onAppear { if !app.demo { login = SMAppService.mainApp.status == .enabled } }
     }
     func setLogin(_ enabled: Bool) {
         do {
@@ -82,6 +85,9 @@ struct SettingsView: View {
 }
 
 struct QuickView: View {
+    @ObservedObject var net: NetworkReview
+    @ObservedObject var replay: ReplayBuffer
+    init(app: Pilot) { self.app = app; self.net = app.network; self.replay = app.replay }
     @ObservedObject var app: Pilot
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -90,6 +96,34 @@ struct QuickView: View {
                 Text("PortPilot").font(.headline)
                 Spacer()
                 if app.demo { Text("Simulated data").font(.callout).foregroundColor(.blue) }
+            }
+            Button {
+                net.followDefault()
+                app.savedView = false
+                app.portFocus = "mac"
+                app.go(.connection)
+                app.showWindow?()
+            } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text(app.environmentName).fontWeight(.semibold).lineLimit(1)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                    if let link = net.rows.first(where: { $0.primary }), !net.stale {
+                        Text("Default · " + link.id + "   " + link.address).monospacedDigit()
+                        if !link.media.isEmpty { Text(link.kind + " link · " + link.media) }
+                    } else { Text("Default route unavailable").foregroundColor(.secondary) }
+                    if let item = app.connectionChanges.first {
+                        Text(item.field + " · " + item.old + " → " + item.new).foregroundColor(amber).lineLimit(2)
+                    } else if let event = app.book.events.last(where: { $0.environmentID == net.environmentID && $0.level != .info }) {
+                        Text("Latest · " + event.title).foregroundColor(.secondary).lineLimit(1)
+                    }
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if replay.track != nil {
+                if !app.demo { Toggle("Menu bar rates", isOn: $replay.showRates) }
+                Button("Stop and clear replay") { replay.reset() }
             }
             Divider()
             ScrollView {
@@ -131,7 +165,7 @@ struct QuickView: View {
                 Button("Settings…") { app.openSettings?() }
                 Button("Quit") { NSApp.terminate(nil) }
             }
-        }.padding(16).frame(width: 350, height: 410).background(surface)
+        }.padding(16).frame(width: 350, height: 510).background(surface)
     }
     var recent: [Event] {
         Array(app.journal.events.reversed().filter { [.interfaces_changed, .link, .disconnected, .connected].contains($0.action) }.prefix(3))
@@ -146,7 +180,7 @@ struct QuickView: View {
                     Text(r.name).fontWeight(depth == 0 ? .semibold : .regular).lineLimit(1)
                     Spacer()
                     if review { Text("Review").foregroundColor(amber) }
-                    else { Text(r.device.link ?? r.device.functions).foregroundColor(.secondary) }
+                    else { Text(r.device.link.map { (r.device.transport.hasPrefix("USB") ? "USB " : "") + $0 } ?? r.device.functions).lineLimit(1).foregroundColor(.secondary) }
                 }.padding(.leading, CGFloat(min(depth, 4))*18).frame(height: 23).contentShape(Rectangle())
             }.buttonStyle(.plain)
             if depth < 32 { ForEach(children) { group($0, depth: depth+1) } }

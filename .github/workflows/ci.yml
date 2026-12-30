@@ -2,7 +2,7 @@ name: macOS CI
 
 on:
   push:
-    branches: [main, codex/network-topology]
+    branches: [main, codex/network-topology, codex/portpilot-connection]
   pull_request:
 
 permissions:
@@ -17,5 +17,6 @@ jobs:
         with:
           persist-credentials: false
       - run: ./scripts/test
+      - run: ./scripts/upgrade-test
       - run: ./scripts/build release
       - run: .build/release/PortPilot.app/Contents/MacOS/PortPilot --smoke

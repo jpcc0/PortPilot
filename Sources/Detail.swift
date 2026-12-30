@@ -32,7 +32,7 @@ struct Detail: View {
                     Button("Edit alias…") { app.present(.alias) }
                     Button("Show history") { app.pane = .history }
                     Button("Map port…") { app.beginCheck() }.disabled(!record.connected)
-                    Button((record.mutedUntil ?? .distantPast) > app.time ? "Unmute" : "Mute for one hour") { app.mute() }
+                    Button(app.book.muted(record, at: app.time) ? "Unmute" : "Mute for one hour") { app.mute() }
                     Button("Revoke approval…") { app.present(.revoke) }.disabled(app.journal.baseline(record.id) == nil)
                     Divider()
                     Button("Forget accessory…", role: .destructive) { app.present(.forget) }

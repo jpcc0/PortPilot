@@ -144,10 +144,35 @@ struct TelemetryView: View {
     @ObservedObject var network: NetworkReview
 
     var body: some View {
-        if let link = network.selected {
+        ActivityView(app: app, network: network, recorder: app.replay)
+    }
+}
+
+private struct ActivityView: View {
+    @ObservedObject var app: Pilot
+    @ObservedObject var network: NetworkReview
+    @ObservedObject var recorder: ReplayBuffer
+
+    var body: some View {
+        if let track = recorder.track {
+            ReplayView(recorder: recorder, track: track, sample: network.sample)
+        } else if let link = network.selected {
             let hardware = InterfaceHardware(link, journal: app.journal, stale: network.stale)
-            TrafficMonitor(link: link, usb: hardware.usb, sample: network.sample, stale: network.stale)
-                .id([link.anchor, link.kind, link.status, link.media, String(network.sample)])
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Button {
+                        recorder.start(app, link: link)
+                    } label: {
+                        Label(network.sample ? "Try replay" : "Enable replay", systemImage: "clock.arrow.circlepath")
+                    }.disabled(network.stale || link.status == "Inactive")
+                    Text(network.sample ? "Replay the last 15 minutes of simulated activity." :
+                        "Keep up to 15 minutes of rates and events from now on, even with the window closed. In memory only.")
+                        .foregroundColor(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
+                Divider()
+                TrafficMonitor(link: link, usb: hardware.usb, sample: network.sample, stale: network.stale)
+                    .id([link.anchor, link.kind, link.status, link.media, String(network.sample)])
+            }
         }
     }
 }
@@ -226,7 +251,7 @@ private struct TrafficMonitor: View {
         if link.status == "Active" {
             InspectorLine("Observed active", series.observed.map { Duration.seconds($0).formatted(.time(pattern: .hourMinuteSecond)) })
         }
-        InspectorLine("Last configuration", series.latest?.configured?.formatted(date: .abbreviated, time: .standard))
+        InspectorLine("Last configuration", series.latest?.configured.map { ActivityClock.stamp($0, sample: sample, includeDate: true) })
         Text("Throughput comes from local byte counters. " + (ethernet ? "USB and Ethernet negotiate separately. " : "") +
              "The last configuration change can predate the current connection.")
             .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)

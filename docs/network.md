@@ -1,81 +1,74 @@
-# Network topology
+# Follow a connection
 
-Open **Workspace → Network** (⌥⌘2), or choose **Network topology** in the menu bar. Select a USB Ethernet accessory before opening Network from Devices to prefer its BSD interface. The view also works with built-in Ethernet, Wi-Fi and tunnel interfaces. Use the sidebar button to show interfaces and saved networks.
+Start in **Connection**. Look for the selected interface, local address and default route. **Using** indicates that macOS reports the interface as primary. **Inspecting** means you are looking at another interface. IPv4, IPv6 and a VPN can use different paths. Open the menu bar icon for a quick view of the default link, a change and connected accessories.
 
-**Live mode records network changes locally**, even when another workspace is open. A controller read, Bonjour browse or local LLDP lookup requires a separate action. [Review what stays on this Mac](#what-stays-on-this-mac) before adding evidence.
+The Mac can report its own configuration without a controller. A switch normally forwards frames without telling the Mac who else is attached. An IP address, gateway or client list alone cannot identify a physical socket. PortPilot never sweeps the subnet. It needs more evidence to draw the next hop.
 
-## Try the sample
+## Try the sample lab
 
-1. Choose **Try sample network**. The sample uses synthetic observations in memory. It does not call controllers, read credentials or start a live browser.
-2. Select **Studio switch** in **Topology**. Open the inspector with ⌘I and follow the connection on port 24 to **Core switch**. Select **Path** to isolate a route. Choose **Logical** to inspect the route and virtualization relationships.
-3. Open **Interface**, **Activity** and **Services** to see the differences between configuration, measured throughput and advertised services.
-4. Click **Save sample baseline**, then **Simulate changes**. In **Compare**, review the switch port, negotiated speed, gateway, DNS and printer visibility. The **Simulate** menu can change one condition at a time. Check **Security** and **Timeline** for the resulting evidence.
-5. Choose **Exit sample** to return to live observation.
+Run `./scripts/demo --network` from the checkout or choose **Workspace → Try sample lab**. The demonstration uses synthetic readings in memory.
 
-![Simulated physical topology with the Mac, network hardware and reported switch connections](media/network-topology.png)
+1. **Home Lab** opens with Ethernet at 100 Mb/s. **Current** shows This Mac on Lab switch port 14 with address `192.0.2.42` and VLAN 20. The USB adapter can still report a 5 Gb/s bus link.
+2. Choose **Saved**. The previous port is 07 and the negotiated Ethernet rate is 1 Gb/s. Return to **Current** and choose port 12 to inspect the NAS. Select the switch illustration to return to the Mac's assignment.
+3. Choose **Review changes**. Check the old value, current value and source for each difference. **Check again** repeats the simulated observation. **Simulate fix** returns the lab to its earlier configuration. Recheck and open **Timeline** to see the result.
+4. Choose **Office** in the sidebar. The same adapter still has local readings. **Switch port unknown** means this environment lacks comparable socket evidence.
+5. Return to Home Lab. In [Inventory](inventory.md) follow **Web service → Worker 2 → Pi 2 → Locate port 02**. The sample includes an explicit association between the worker and the Pi. A physical switch report supplies the port.
+6. Choose **Use this Mac** to resume live observation. The Network workspace also offers **Exit sample**.
 
-## Read the map
+![Simulated Home Lab showing the Mac's path and a slower Ethernet link on port 14](media/connection.png)
 
-Drag the diagram to pan and pinch to zoom. **Fit** (⌘0) shows the visible diagram. Search for a device or port with ⌘F. Use **Map options** to step between matches, collapse or expand branches and hide inferred links. The question mark opens the evidence legend. Select a device to inspect its source, addresses and reported ports.
+## Choose an interface
 
-| Evidence | What it supports |
+Open **Topology** in the sidebar or **Workspace → Network** (⌥⌘2). Use the BSD interface name in the toolbar to choose an interface or saved network. The section picker provides **Topology**, **Interface**, **Activity**, **Services**, **Controllers** and **Compare**. It becomes a menu at narrow widths. The sidebar's **Sources** opens Controllers.
+
+**Interface** shows available IPv4 and IPv6 settings, negotiated media, masked MAC address, service priority, DNS source, DHCP and local security indicators. [Activity](telemetry.md) measures traffic using aggregate counters. Enable [replay](replay.md) before troubleshooting if you want a local history of the next interruption. Traffic, USB bus rate and Ethernet negotiation are separate readings.
+
+Live mode keeps observing local configuration while other workspaces are open. Changes trigger a refresh. The foreground window also refreshes every 15 seconds, with a timer fallback if the change observer is unavailable. Press ⌘R in the live network view for a manual refresh. Failed reads can leave historical values visible. Changing links, a new environment or a sleep gap can invalidate optional sources.
+
+## Find a port
+
+Choose **Find my port…** when the source is unknown, or use **Network sources** in the network toolbar. Opening reports can add private data to local history.
+
+| Available evidence | What to do |
 | --- | --- |
-| Observed | macOS identifies the local interface. A dock or adapter chain appears only for a unique hardware association with that BSD name. |
-| LLDP | A neighbor advertised its identity and possibly a port. A report can be incomplete or out of date. |
-| Controller | An administrator or controller supplied an association. A client can sit behind additional equipment on the reported port. |
-| Manual | You entered a switch or port description. The map labels the path manual. |
-| Logical | macOS reported a gateway or a source reported a virtual relationship or a parent without a physical port. |
-| Inferred | The source supplied a possible association. It cannot establish a path from this Mac. |
+| The Mac has an existing LLDP agent | Choose **Read local LLDP**. PortPilot asks an existing local `lldpd` service through `lldpcli`. It installs and starts neither program. A neighbor may advertise a name or port. An ambiguous report cannot establish the socket. |
+| An authorized controller is available | Use [Sources](providers.md), preview the inventory and choose **Open in Topology** or **Show**. Some controllers can report wired client assignments. A connected client may be behind another switch or bridge. UniFi's **Read ports** loads detail for the chosen adopted device on demand. |
+| You have an exported map | Choose **Import switch map…**. **Reload map** reads the same file again. Preserve its actual observation time. |
+| Only a physical label is known | Choose **Identify unmanaged switch…** to record a manual switch and optional port. PortPilot cannot validate that label or discover other clients from it. |
+| A printer or share advertises itself | **Services → Browse with Bonjour** looks for IPP printers and SMB shares across active interfaces. Advertisements cannot locate a switch port. |
 
-**Physical** shows local hardware and supplied connections. Use **Accessories** or **Map options → Show other accessories** to hide or reveal sibling USB branches. Choose **Inspect accessory** in the inspector to open a hardware record. **Logical** focuses on routing and virtual relationships. Separate inventory groups can have no known path to the Mac. A diagram can contain loops and several possible routes. A highlighted path follows the evidence in the snapshot and cannot establish where a packet traveled.
+Bonjour can trigger a Local Network prompt. If denied, local configuration remains available. Check macOS privacy settings and start browsing again. **Stop browsing**, leaving the Network workspace, closing the window or changing interfaces ends the browse. An incomplete, unresolved or empty browse cannot establish disappearance. A missing advertisement can reflect filtering or sleep. **Close network sources** clears open reports and stops browsing. It leaves retained evidence intact.
 
-![Logical view showing the configured gateway and virtual relationships](media/logical.png)
+The [topology guide](topology.md) explains the difference between a local observation, reported association, logical relationship, manual label and inference.
 
-Use **Export diagram** to save the visible branches as SVG. Default redaction substitutes device roles and numbers. The diagram still reveals structure and the selected path. Including labels and link details can expose private names, ports and addresses.
+## Compare and verify
 
-## Inspect the local connection
+**Save this setup** (⌘S in Connection) saves hardware, the selected interface and available reports together. Keeping the active environment's name adds a version. **Saved versions → Use this version** explicitly changes the reference. A suggested location never grants approval. A hardware approval remains a separate decision in **Devices**.
 
-**Interface** shows the available hardware association, masked MAC, USB and Ethernet rates, duplex, MTU, service priority, address methods, masks, DHCP lease, routers, DNS and local security settings. IPv4 and IPv6 can have different primary interfaces. System DNS is a fallback when the selected interface has no published resolver list. A VPN may use split DNS. An unconfirmed tunnel alone cannot identify a VPN.
+For a network-only baseline, use the bookmark or ⌘S in Network. Choose a **Saved networks** entry under the interface menu. **Environment reference** returns to the active setup's network version. **Compare** shows comparable fields and missing evidence.
 
-macOS configuration changes trigger a refresh. The app also checks every 15 seconds while active, or when change notifications are unavailable. Use ⌘R for a manual refresh in live Network. A failed reading marks the previous information stale. Changing interfaces or losing the connection can clear optional sources. Reopen them for the new link.
+- The same adapter in a different environment has a separate history. A missing controller does not erase local DNS, route or link comparisons.
+- Sources retain independent reports. Moving a client between two reported sockets can produce one move even when both switches remain. A shared port, multiple competing assignments, an aggregate or a trunk can prevent a conclusion.
+- A device becoming visible can reflect changed permissions. A partial inventory cannot prove removal. Expired evidence cannot verify a repair.
+- **Check again** refreshes local evidence. It does not contact a controller automatically. Reopen an authorized source to supply fresh port evidence. A matching local rate alone cannot verify the switch assignment. Look for **Still changed**, **Unverified**, **Matches reference** or **Recovered**. The app cannot identify which cable or switch setting caused a change.
 
-**Activity** samples the selected interface's local counters approximately once per second in the foreground. Choose 1, 5 or 15 minutes and hover to read a point. Pausing and resuming starts a fresh observation. The chart measures received and sent bits per second. USB and Ethernet rates describe separate negotiated links. Counter resets, interface changes and long sampling gaps restart the series. Queue drops and errors are local counters. They cannot measure end-to-end loss or Internet speed.
-
-![Activity showing received and sent throughput and interface totals](media/activity.png)
-
-## Add authorized evidence
-
-- **Services → Browse with Bonjour** looks for local IPP printers and SMB shares across active interfaces. macOS may request Local Network access. Use **Stop browsing** to end the session. Leaving Network, closing the window or changing interfaces also stops it. A quiet, unresolved or incomplete browse cannot establish that a service disappeared. Service comparisons resume after a nonempty set settles. A missing advertisement can reflect sleep or filtering.
-- **Network sources → Read local LLDP** asks an existing local `lldpd` service for its current neighbor report using `lldpcli`. PortPilot does not install or start the daemon. A repeated or ambiguous record is rejected.
-- **Network sources → Identify unmanaged switch** replaces the open map with your label and an optional port. Manual entries stay separate from a reported switch assignment.
-- **Controllers** reads an explicitly configured API on demand. **Add source → Read controller inventory** opens the same panel. See [supported providers, credentials and limits](providers.md). Review the inventory before choosing **Open in Topology** or **Show** on a row. Return to Controllers for the cached preview without another request.
-- **Network sources → Import switch map** reads a local file. **Reload map** rereads that file. **Close network sources** removes the displayed reports and stops browsing. It leaves existing local history intact.
+![Saved and current switch assignment and link speed with the evidence beside them](media/before-after.png)
 
 ## PortPilot map format
 
-Use this [example v1 map](sample-switch-map.json) as an interchange format for authorized exports. The sample addresses are illustrative. Adapt the file to the selected interface and preserve the report's original observation time.
+[Example v1 map](sample-switch-map.json) shows the shape of a file. It uses synthetic addresses, an old observation time and no comparison scope. Use a real, authorized observation to inspect your Mac's current link.
 
-- Supply local UTF-8 JSON of at most 1 MiB with `version` equal to 1, `observed` as an ISO 8601 timestamp and `interface` set to the BSD name.
-- Include 1–512 `nodes`. Each needs a unique `id`, a `name` and a `role`. The node named by ID `mac` requires an `ip` matching a selected interface address without the prefix length. Optional fields include `ip`, `vendor`, `model`, `firmware`, `availability`, `advisory` and `vlan`.
-- Include at most 1,024 `links`. Each joins distinct existing IDs `a` and `b` with `portA`, `portB` and `evidence`. Use `lldp`, `controller`, `manual`, `logical` or `inferred` according to the source. Optional fields include `speed`, `vlan`, `poe` and `utilization`. Use strings with units where applicable.
-- Keep identifiers, labels and optional fields nonempty, single-line and at most 100 Unicode scalars. Omit unavailable fields. Use stable identifiers for comparisons. Keep credentials out of all fields.
+- Use a local, regular UTF-8 JSON file up to 1 MiB. Set `version` to 1, `observed` to the actual ISO 8601 observation time and `interface` to the selected BSD name.
+- Include 1–512 `nodes` with unique `id`, a `name` and a `role`. The node with ID `mac` needs an `ip` matching an address on the selected interface without its prefix length. Optional node fields include `ip`, `vendor`, `model`, `firmware`, `availability`, `advisory`, `vlan`, `area`, a Boolean `ambiguous` and up to 256 distinct `services` strings.
+- Include up to 1,024 `links` between distinct existing IDs `a` and `b`, each with `portA`, `portB` and `evidence`. Allowed evidence values are `lldp`, `controller`, `manual`, `logical` and `inferred`. Optional fields include `speed`, `vlan`, `poe`, `utilization` and Boolean `trunk` and `aggregate` flags. The Mac endpoint's port must match the selected interface for an assignment.
+- Optional `ports` lists up to 4,096 records. Each `device` must reference a node, with a unique port `name` on that device. Optional fields are `state`, `speed`, `vlan`, `poe`, `utilization` and a Boolean `uplink`. A port record does not identify its occupant without link evidence.
+- Give comparable reports a stable, non-sensitive `scope` for one source, site and inventory selection. Change it when coverage or permissions change. PortPilot separates file imports from live profiles. Omitting scope gives each new import a separate identity. Only set `complete` to `true` for an exhaustive inventory. An absence comparison requires both snapshots to be complete and comparable.
+- Use nonempty, single-line text up to 100 Unicode scalars per string. Use strings with units for rates and power. Omit unavailable fields. Keep credentials out of every field.
 
-The interface and address check catches simple mismatches. It cannot authenticate a report. A timestamp more than 15 minutes old or more than one minute ahead marks a map historical. Historical maps remain inspectable and are excluded from current comparisons. Only a single reported LLDP or controller link at `mac` establishes a map attachment.
-
-## Compare and investigate
-
-Save a named baseline with ⌘S. Choose it under **Saved networks** to compare with the selected interface. Missing inputs are marked when a comparison is unavailable. The newest saved baseline for an interface also informs incident review. Compare reports of the same scope, since a permission change or filtered inventory can remove entries. The **Environments** workspace saves hardware and network settings together. A suggested match never approves hardware.
-
-![Comparison of the saved network with a simulated change](media/network-compare.png)
+The address check catches simple mismatches and cannot authenticate a report. A map more than 15 minutes old or more than one minute ahead of the clock is historical. A single unambiguous, eligible reported switch assignment is needed for the Mac's port view.
 
 ## What stays on this Mac
 
-PortPilot stores local JSON in `~/Library/Application Support/PortPilot/` as **plain text**.
+PortPilot uses plain text under `~/Library/Application Support/PortPilot/`. The [storage guide](architecture.md#local-storage-and-deletion) covers the hardware journal, network baselines, incident casebook and recovery copy. Opened reports can include addresses, service names, firmware, VLANs, ports and other identifying details. Traffic samples, masked MAC display and DHCP lease details stay in memory.
 
-| File | Contents |
-| --- | --- |
-| `incidents-v1.json` | Automatic incident evidence, recent interface snapshots, addresses, DNS, available LLDP summaries and comparable Bonjour names. Opening a current controller or file map can retain its stations, ports and related details. Saved environments, notes and review marks also live here. |
-| `networks-v1.json` | Manually saved network baselines, including available infrastructure, interface settings and service names. |
-| `history-v1.json` | Accessory observations, versions and preferences. |
-
-Traffic samples, the masked MAC display and DHCP lease details stay in memory. Controller credentials live in Keychain. **Compare → Delete baseline** removes a single reference. Delete a saved environment separately in **Environments**. Settings controls observation retention. **Delete history** clears the journals, saved environments, baselines and hardware approvals. Current connections can be recorded again. Remove controller profiles separately under **Controllers → Load from Keychain → Forget**. Review [export limits](reports.md) before sharing any report.
+Delete individual network references in **Compare** and environment versions in **Saved versions**. **Settings → Local history** controls retention and deletion. Connected equipment can be recorded again. Remove saved provider profiles separately in **Sources**. Review the [report and diagram privacy limits](reports.md) before sharing files.

@@ -158,12 +158,18 @@ enum LocalLinks {
     }
 
     static func snapshot() throws -> [LinkState] {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         let raw = try output("/sbin/ifconfig", ["-a"])
         guard raw.contains("flags=") else { throw Failure.unavailable }
         return TelemetryConfiguration.current(parse(raw))
     }
 
     static func notice(for id: String) -> SwitchNotice? {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         let paths = ["/opt/homebrew/sbin/lldpcli", "/opt/homebrew/bin/lldpcli", "/usr/local/sbin/lldpcli", "/usr/local/bin/lldpcli"]
         guard validName(id), let tool = paths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }),
               let report = try? output(tool, ["-f", "keyvalue", "show", "neighbors", "ports", id]) else { return nil }
@@ -209,6 +215,9 @@ final class LocalAds: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
     }
 
     func start(_ update: @escaping ([LocalAd], String, Bool) -> Void) {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         stop()
         failed = false
         change = update

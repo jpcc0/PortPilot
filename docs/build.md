@@ -13,6 +13,8 @@ The project uses Apple frameworks and ships no package dependencies. There is no
 | `./scripts/build` | Build and verify `.build/PortPilot.app` without opening it. |
 | `./scripts/setup` | Build and open the app. Quit a running copy before testing updates. |
 | `./scripts/setup --install` | Copy the verified app into `~/Applications` and open it. The Finder entry point `Install.command` runs the same command. Existing copies are left untouched. |
+| `./scripts/setup --upgrade` | Replace an older local installation in `~/Applications` with a verified release build. Quit the installed copy first. |
+| `./scripts/upgrade-test` | Verify rollback, signature and version checks using signed fixtures in a temporary home directory. |
 | `./scripts/demo --network` | Launch directly into the interactive lab. |
 | `./scripts/demo` | Build and open a separate instance with simulated devices. |
 | `./scripts/test` | Compile and run the test executable with synthetic data. |
@@ -21,44 +23,43 @@ The project uses Apple frameworks and ships no package dependencies. There is no
 | `./scripts/build release` | Optimize and verify `.build/release/PortPilot.app`. |
 | `./scripts/package` | Rebuild the release, archive it, extract a copy, verify the signature, run its smoke check and write a SHA-256 checksum. |
 
-Use `(cd dist && shasum -a 256 -c PortPilot-1.2.0-macOS-arm64.zip.sha256)` to check the local ZIP. The version comes from [Info.plist](../Resources/Info.plist). Before a version bump, update both the marketing version and the integer build number.
+Use `(cd dist && shasum -a 256 -c PortPilot-1.3.0-macOS-arm64.zip.sha256)` to check the local ZIP. The version comes from [Info.plist](../Resources/Info.plist). Before a version bump, update both the marketing version and the integer build number.
+
+## Upgrade a local installation
+
+If you only run from the checkout, quit PortPilot, update your trusted source and rerun `./scripts/setup`. For a copy installed by `./scripts/setup --install` or `Install.command`, quit that copy, update the source and run the explicit upgrade command.
+
+```sh
+./scripts/setup --upgrade
+```
+
+The [upgrade tool](../scripts/upgrade.swift) only targets your own `~/Applications/PortPilot.app`. It verifies the existing and staged apps using macOS Security, checks the signed identifier, executable and ad hoc signature flags, requires a higher build number and refuses a lower marketing version. It refuses linked destinations and a running installed copy. A Developer ID installation must be updated by its original publisher. An ad hoc signature checks integrity and gives no assurance about the author's identity. Review the source before building.
+
+After a smoke test the tool exchanges the two bundles atomically in the same folder. A filesystem without atomic exchange support leaves the old copy untouched. If the installed signature, smoke check or launch request fails, the tool swaps the original bundle back. For an additional window check, run `PORTPILOT_VERIFY_LAUNCH=1 ./scripts/setup --upgrade` in a desktop session. That check opens a temporary session and quits. The normal upgrade asks macOS to launch the new app and leaves it open. Later application errors cannot trigger automatic rollback.
+
+The installer leaves Application Support, preferences and Keychain items alone. The app reads local history on launch. Back up local history before switching versions. A power interruption after exchange can leave the previous bundle inside a hidden `.PortPilot-upgrade-…` folder in `~/Applications`. Quit the app, inspect both versions and signatures before moving anything, and preserve the history files. Never open the older version against newer data without a backup.
 
 ## GitHub Actions
 
-[macOS CI](../.github/workflows/ci.yml) builds and tests pull requests and pushes to main or codex/network-topology. For a downloadable artifact, open **Actions → Package PortPilot → Run workflow** and select a trusted revision. Download **PortPilot-macOS-arm64** from the completed run and unpack the outer archive to obtain the ZIP and checksum. The [packaging job](../.github/workflows/package.yml) has read-only repository access. It does not publish a GitHub release. Both jobs use [GitHub's macOS arm64 runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) and pin [checkout](https://github.com/actions/checkout/releases/tag/v7.0.1) and [upload-artifact](https://github.com/actions/upload-artifact/releases/tag/v7.0.2) by commit.
+[macOS CI](../.github/workflows/ci.yml) defines the pull request and branch filters for build and test runs. A push to a review branch may have no run. For a downloadable artifact, open **Actions → Package PortPilot → Run workflow** and select a trusted revision. Download **PortPilot-macOS-arm64** from the completed run and unpack the outer archive to obtain the ZIP and checksum. The [packaging job](../.github/workflows/package.yml) has read-only repository access. It does not publish a GitHub release. Both jobs use [GitHub's macOS arm64 runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) and pin [checkout](https://github.com/actions/checkout/releases/tag/v7.0.1) and [upload-artifact](https://github.com/actions/upload-artifact/releases/tag/v7.0.2) by commit.
 
 ## Signing for distribution
 
 Local and workflow builds use `codesign --sign -` for an **ad hoc** signature. They carry no Developer ID or notarization ticket. macOS can refuse to open a downloaded ad hoc app. Build from trusted source locally with `./scripts/setup` and leave Gatekeeper enabled. A new ad hoc binary can trigger a Keychain permission prompt on upgrade.
 
-For a public binary, follow [Apple's notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) with an authorized Developer ID Application identity and access to Apple's notary service. Use a machine with `xcrun notarytool` and `xcrun stapler`. Keep signing keys and credentials out of the repository and its workflow artifacts.
+### Optional Developer ID distribution
 
-1. Run `security find-identity -v -p codesigning`. Set `SIGNING_IDENTITY` to the exact Developer ID Application identity or its hash in the current shell. Store notary credentials interactively with `xcrun notarytool store-credentials PortPilotNotary` if that Keychain profile does not already exist.
-2. Run the following commands from the repository root in a single shell. This signs a separate copy with the hardened runtime and a [secure timestamp](https://developer.apple.com/documentation/technotes/tn3161-inside-code-signing-certificates).
+Only an authorized release operator should run this command. It sends the staged, signed app to Apple. No credentials are needed for ordinary setup, local packaging or CI.
 
-```bash
-./scripts/test && ./scripts/build release
-mkdir -p dist
-staging=$(mktemp -d .build/sign.XXXXXXXX)
-app="$staging/PortPilot.app"
-ditto .build/release/PortPilot.app "$app"
-codesign --force --options runtime --timestamp --sign "${SIGNING_IDENTITY:?set a Developer ID identity}" "$app"
-codesign --verify --strict --verbose=2 "$app"
-ditto -c -k --keepParent "$app" "$staging/submission.zip"
-xcrun notarytool submit "$staging/submission.zip" --keychain-profile PortPilotNotary --wait
+1. With current Xcode installed, confirm the Developer ID Application identity using `security find-identity -v -p codesigning`. Set `SIGNING_IDENTITY` to its exact name or certificate hash in your shell.
+2. Use an existing Keychain profile or store one interactively with `xcrun notarytool store-credentials PortPilotNotary`. Keep credentials outside Git and command history.
+3. Run the tests, then explicitly request notarization.
+
+```sh
+./scripts/test
+SIGNING_IDENTITY="${SIGNING_IDENTITY:?set a Developer ID identity}" NOTARY_PROFILE=PortPilotNotary ./scripts/package --notarize
 ```
 
-3. Proceed only after **Accepted**. For a rejection, use `xcrun notarytool log SUBMISSION_ID --keychain-profile PortPilotNotary` to investigate. Staple the ticket to the app and create a fresh distribution ZIP.
+The [package script](../scripts/package) signs a separate copy with the hardened runtime and secure timestamp. It checks the Developer ID Application certificate chain and bundle identifier before submission. An accepted submission is required before stapling the app and building the final `-notarized.zip`. The script extracts that ZIP, verifies the signature, validates the ticket, asks Gatekeeper to assess the extracted app, checks the demo and generates a checksum. Review the submission log with `xcrun notarytool log SUBMISSION_ID --keychain-profile PortPilotNotary` and test the downloaded archive on a separate Mac before distribution.
 
-```bash
-xcrun stapler staple "$app"
-xcrun stapler validate "$app"
-codesign --verify --strict --verbose=2 "$app"
-spctl --assess --type execute --verbose=2 "$app"
-version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
-archive="PortPilot-$version-macOS-arm64-notarized.zip"
-ditto -c -k --keepParent "$app" "dist/$archive"
-(cd dist && shasum -a 256 "$archive" > "$archive.sha256")
-```
-
-4. Download and test the final ZIP on a separate Mac before distributing it. The notarization steps require a release identity and are outside the local build and CI paths.
+See Apple's [notarization prerequisites](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution), [command-line notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) and [certificate requirements](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements).

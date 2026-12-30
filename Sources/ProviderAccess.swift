@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import CryptoKit
 
 enum ProviderKind: String, Codable, CaseIterable {
     case unifi = "UniFi"
@@ -9,6 +10,8 @@ enum ProviderKind: String, Codable, CaseIterable {
     case aruba = "Aruba Central"
     case proxmox = "Proxmox VE"
     case tailscale = "Tailscale"
+    case kubernetes = "Kubernetes / K3s"
+    case homeAssistant = "Home Assistant"
 }
 
 enum ProviderIssue: Error, Equatable {
@@ -22,13 +25,15 @@ enum ProviderIssue: Error, Equatable {
         case .scope: return "Check the required account, site or network identifiers. Enter only the identifiers."
         case .key: return "Enter the read-only credential without the authorization header or line breaks."
         case .keychain: return "Keychain unavailable. Unlock your login keychain and try again."
-        case .missing: return "No saved profile for this provider. Enter the details and save to Keychain first."
+        case .missing: return "No saved profiles for this provider. Enter a profile name and save to Keychain first."
         case .changed: return "The saved profile changed. Load it again and check the destination."
         case .limit: return "This inventory exceeds the safety limit. Use a smaller scope or a filtered map export."
         case .format: return "Unexpected inventory format. Check the API version and profile scope."
         case .transport: return "Could not read the controller. Check the HTTPS destination, certificate trust and connection."
         case .http(300...399): return "Redirect blocked. Use the controller’s direct HTTPS origin."
         case .http(401), .http(403): return "Access denied. Check the read-only permissions and credential expiry."
+        case .http(406): return "The server cannot return the requested summary. Check the API version."
+        case .http(410): return "This page expired. Read the inventory again to start a fresh snapshot."
         case .http(429): return "Rate limit reached. Wait before requesting another snapshot."
         case .http(let status): return "The controller returned HTTP \(status). Check the API version and profile scope."
         }
@@ -43,11 +48,27 @@ struct ProviderProfile: Codable, Equatable {
     var scope = ""
     var detail = ""
     var omadaAPIKey = false
+    // Absent on per-provider Keychain entries from 1.2. Replacing a credential
+    // starts a fresh comparison scope without hashing or storing the secret.
+    var label: String?
+    var revision: UUID?
+
+    func inventoryScope(selection: String = "") -> String {
+        var endpoint = URLComponents(string: origin)
+        if endpoint?.port == 443 { endpoint?.port = nil }
+        endpoint?.path = ""
+        let policy = omadaAPIKey ? "api-key" : "default"
+        let values = [kind.rawValue, endpoint?.string?.lowercased() ?? "", scope, detail,
+                      policy, label ?? "", revision?.uuidString ?? "", selection]
+        return "source-" + SHA256.hash(data: Data(values.joined(separator: "\0").utf8))
+            .prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
 
     init(_ kind: ProviderKind) {
         self.kind = kind
         switch kind {
         case .meraki: origin = "https://api.meraki.com"
+        case .kubernetes: origin = ""; scope = "default"
         case .tailscale: origin = "https://api.tailscale.com"
         default: origin = ""
         }
@@ -60,6 +81,9 @@ struct ProviderProfile: Codable, Equatable {
     }
 
     func validated() throws -> URLComponents {
+        if let label {
+            guard !label.isEmpty, label.count <= 50, label == clean(label) else { throw ProviderIssue.scope }
+        }
         guard origin.utf8.count <= 300, origin.hasPrefix("https://"),
               !origin.contains("%"), !origin.contains("\\"),
               origin.utf8.allSatisfy({ (33...126).contains($0) }),
@@ -106,7 +130,12 @@ struct ProviderProfile: Codable, Equatable {
             }
         case .aruba:
             guard detail.isEmpty || Self.identifier(detail) else { throw ProviderIssue.scope }
-        case .tailscale: break
+        case .kubernetes:
+            guard (1...63).contains(scope.utf8.count), !scope.hasPrefix("-"), !scope.hasSuffix("-"),
+                  scope.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }) else {
+                throw ProviderIssue.scope
+            }
+        case .tailscale, .homeAssistant: break
         }
         parts.path = ""
         return parts
@@ -134,6 +163,13 @@ struct ProviderCredential: Codable, CustomStringConvertible, CustomDebugStringCo
         }
     }
 
+    func homeAuthentication() throws -> String {
+        guard profile.kind == .homeAssistant else { throw ProviderIssue.endpoint }
+        try checkKey()
+        let data = try JSONSerialization.data(withJSONObject: ["type": "auth", "access_token": secret])
+        return String(decoding: data, as: UTF8.self)
+    }
+
     // Callers supply individual path components, never URLs from the response.
     func request(_ path: [String], query: [URLQueryItem] = []) throws -> URLRequest {
         var parts = try profile.validated()
@@ -145,9 +181,11 @@ struct ProviderCredential: Codable, CustomStringConvertible, CustomDebugStringCo
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
         request.httpMethod = "GET"
         request.httpShouldHandleCookies = false
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(profile.kind == .kubernetes ? ProviderReader.tableType : "application/json",
+                         forHTTPHeaderField: "Accept")
         let value: String
         switch profile.kind {
+        case .homeAssistant: throw ProviderIssue.endpoint
         case .unifi:
             request.setValue(secret, forHTTPHeaderField: "X-API-Key")
             return request
@@ -164,15 +202,46 @@ struct ProviderCredential: Codable, CustomStringConvertible, CustomDebugStringCo
 
 enum ProviderKeychain {
     // The secret and its exact destination live in one non-syncing Keychain item.
-    private static func item(_ kind: ProviderKind) -> [String: Any] {
+    private static func item(_ kind: ProviderKind, label: String?) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "com.jpcc0.PortPilot.inventory.v1",
-         kSecAttrAccount as String: kind.rawValue,
+         kSecAttrAccount as String: kind.rawValue + (label.map { "/" + $0 } ?? ""),
          kSecAttrSynchronizable as String: false]
     }
 
+    // Empty means the original per-provider account from 1.2. Fetch names only
+    // on request, without reading passwords or contacting an endpoint.
+    static func labels(_ kind: ProviderKind) async throws -> [String] {
+        #if TESTING
+        LiveAccess.check()
+        #endif
+        try Task.checkCancellation()
+        var query = item(kind, label: nil)
+        query[kSecAttrAccount as String] = nil
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        var ref: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &ref)
+        if status == errSecItemNotFound { throw ProviderIssue.missing }
+        guard status == errSecSuccess, let values = ref as? [[String: Any]] else { throw ProviderIssue.keychain }
+        let names = values.compactMap { row -> String? in
+            guard let account = row[kSecAttrAccount as String] as? String else { return nil }
+            if account == kind.rawValue { return "" }
+            let prefix = kind.rawValue + "/"
+            guard account.hasPrefix(prefix) else { return nil }
+            let label = String(account.dropFirst(prefix.count))
+            guard !label.isEmpty, label.count <= 50, label == clean(label) else { return nil }
+            return label
+        }.sorted()
+        guard !names.isEmpty else { throw ProviderIssue.missing }
+        return names
+    }
+
     static func save(_ credential: ProviderCredential) async throws {
-        let selector = item(credential.profile.kind)
+        #if TESTING
+        LiveAccess.check()
+        #endif
+        let selector = item(credential.profile.kind, label: credential.profile.label)
         try Task.checkCancellation()
         let data = try JSONEncoder().encode(credential)
         var add = selector
@@ -185,9 +254,12 @@ enum ProviderKeychain {
         guard status == errSecSuccess else { throw ProviderIssue.keychain }
     }
 
-    static func load(_ kind: ProviderKind) async throws -> ProviderCredential {
+    static func load(_ kind: ProviderKind, label: String?) async throws -> ProviderCredential {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         try Task.checkCancellation()
-        var query = item(kind)
+        var query = item(kind, label: label)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var ref: CFTypeRef?
@@ -195,13 +267,16 @@ enum ProviderKeychain {
         if status == errSecItemNotFound { throw ProviderIssue.missing }
         guard status == errSecSuccess, let data = ref as? Data,
               let value = try? JSONDecoder().decode(ProviderCredential.self, from: data),
-              value.profile.kind == kind else { throw ProviderIssue.keychain }
+              value.profile.kind == kind, value.profile.label == label else { throw ProviderIssue.keychain }
         return value
     }
 
-    static func forget(_ kind: ProviderKind) async throws {
+    static func forget(_ kind: ProviderKind, label: String?) async throws {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         try Task.checkCancellation()
-        let status = SecItemDelete(item(kind) as CFDictionary)
+        let status = SecItemDelete(item(kind, label: label) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw ProviderIssue.keychain }
     }
 }
@@ -232,7 +307,10 @@ final class ProviderHTTP: NSObject, URLSessionTaskDelegate {
         guard response.expectedContentLength <= responseLimit else { throw ProviderIssue.limit }
     }
 
-    static func read(_ request: URLRequest) async throws -> (HTTPURLResponse, Data) {
+    static func ephemeralSession() -> URLSession {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil
@@ -240,7 +318,11 @@ final class ProviderHTTP: NSObject, URLSessionTaskDelegate {
         config.urlCredentialStorage = nil
         config.tlsMinimumSupportedProtocolVersion = .TLSv12
         config.timeoutIntervalForResource = 20
-        let session = URLSession(configuration: config, delegate: ProviderHTTP(), delegateQueue: nil)
+        return URLSession(configuration: config, delegate: ProviderHTTP(), delegateQueue: nil)
+    }
+
+    static func read(_ request: URLRequest) async throws -> (HTTPURLResponse, Data) {
+        let session = ephemeralSession()
         defer { session.invalidateAndCancel() }
         let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse else { throw ProviderIssue.transport }

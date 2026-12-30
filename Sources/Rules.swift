@@ -126,7 +126,9 @@ struct ReviewGate {
 
     private var seen = [UUID: Set<Notice>]()
 
-    mutating func alerts(_ journal: Journal) -> [UUID] {
+    mutating func alerts(_ journal: Journal,
+                         mutedAt: (Record, Date) -> Bool = { ($0.mutedUntil ?? .distantPast) > $1 },
+                         permits: (Finding) -> Bool = { _ in true }) -> [UUID] {
         let live = journal.live
         let observed = max(journal.now, live.map(\.last).max() ?? .distantPast)
         var current = [UUID: Set<Notice>]()
@@ -146,12 +148,12 @@ struct ReviewGate {
                 // Muted findings count as seen. Expiry should not replay old alerts.
                 var cursor = journal.record(change.recordID)
                 var visited: Set<UUID> = []
-                var muted = (root.mutedUntil ?? .distantPast) > observed
+                var muted = mutedAt(root, observed)
                 while let item = cursor, visited.insert(item.id).inserted {
-                    if (item.mutedUntil ?? .distantPast) > observed { muted = true; break }
+                    if mutedAt(item, observed) { muted = true; break }
                     cursor = journal.record(item.parent)
                 }
-                if !muted { notify = true }
+                if !muted && permits(change) { notify = true }
             }
             if notify { result.append(root.id) }
         }
