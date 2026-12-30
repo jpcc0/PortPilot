@@ -2,7 +2,8 @@ import Foundation
 import ImageIO
 
 let media = URL(fileURLWithPath: "docs/media", isDirectory: true)
-for name in ["topology", "security-review", "port-comparison", "menu-bar", "network-topology", "network-services", "network-compare", "security", "logical", "switch-ports", "timeline", "interface", "activity", "environments", "portpilot-icon"] {
+let pngs = ["inventory", "replay", "connection", "before-after", "recheck", "topology", "security-review", "port-comparison", "menu-bar", "network-topology", "network-services", "network-compare", "security", "logical", "switch-ports", "timeline", "interface", "activity", "environments", "portpilot-icon"]
+for name in pngs {
     let url = media.appendingPathComponent(name + ".png")
     let bytes = try Data(contentsOf: url)
     // ImageIO can insert an eXIf block with pixel dimensions. Discard auxiliary
@@ -25,8 +26,8 @@ for name in ["topology", "security-review", "port-comparison", "menu-bar", "netw
           image.width >= (name == "portpilot-icon" ? 512 : name == "menu-bar" ? 700 : 2000) else { fatalError("Invalid PNG: " + name) }
     try output.write(to: url, options: .atomic)
 }
-print("Verified 15 PNGs")
-for name in ["portpilot", "network", "overview", "identify", "expand", "route", "incident", "menu"] {
+print("Verified \(pngs.count) PNGs")
+for name in ["portpilot", "hardware", "network", "overview", "identify", "expand", "route", "incident", "menu"] {
     let file = media.appendingPathComponent(name + ".gif")
     let bytes = try Data(contentsOf: file)
     let source = CGImageSourceCreateWithData(bytes as CFData, nil)!

@@ -44,7 +44,7 @@ enum Media {
         guard CGImageDestinationFinalize(out), let src = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(src) == frames.count else { throw Failure.verification }
         print("GIF · \(frames.count) frames")
     }
-    static func run(_ delegate: PilotDelegate) throws {
+    @MainActor static func run(_ delegate: PilotDelegate) async throws {
         NSTimeZone.default = TimeZone(secondsFromGMT: 0)!
         let app = delegate.model
         let window = delegate.window!
@@ -104,7 +104,54 @@ enum Media {
         app.select(app.journal.live.first { $0.device.kinds.contains(.storage) })
         app.pane = .check
         try frame(2.5, "port-comparison")
+        try finish("hardware")
+
+        app.tryLab(changed: false)
+        guard PortFace(network.current!)?.mac == "07" else { throw Failure.verification }
+        try frame(1.9)
+        network.simulate(.slowMove)
+        guard PortFace(network.current!)?.mac == "14", app.connectionChanges.count == 2 else { throw Failure.verification }
+        try frame(2.6, "connection")
+        app.savedView = true
+        try frame(1.6)
+        app.savedView = false
+        app.inspectingChange = true
+        try frame(3.1, "before-after")
+        app.checkAgain()
+        try frame(1.6)
+        network.simulate(.normal)
+        app.checkAgain()
+        guard app.checkStatus == .recovered else { throw Failure.verification }
+        try frame(2.5, "recheck")
         try finish("portpilot")
+        network.simulate(.slowMove)
+        app.inspectingChange = false
+        app.portFocus = "nas"
+        try write(image(window), ".build/check-nas")
+        guard let context = app.book.context, let web = DirectoryIndex(context: context, now: network.clock)
+            .entries.first(where: { $0.station.role == "workload" }) else { throw Failure.verification }
+        app.highlightedDevice = web.id
+        app.go(.directory)
+        try await Task.sleep(nanoseconds: 650_000_000)
+        try write(image(window), "docs/media/inventory")
+        app.openPage(.traffic)
+        app.replay.start(app, link: network.selected!)
+        try write(image(window), "docs/media/replay")
+        app.replay.reset()
+        guard let office = app.environments.first(where: { $0.groupID == app.officeID }) else { throw Failure.verification }
+        app.activate(office)
+        app.go(.connection)
+        guard app.connection?.infrastructure == nil else { throw Failure.verification }
+        try write(image(window), ".build/check-office")
+        app.tryLab()
+        window.appearance = dark
+        window.setContentSize(NSSize(width: 835, height: 572))
+        try write(image(window), ".build/check-lab-dark")
+        app.go(.directory)
+        try await Task.sleep(nanoseconds: 650_000_000)
+        try write(image(window), ".build/check-directory-dark")
+        window.appearance = light
+        window.setContentSize(NSSize(width: 1140, height: 735))
 
         app.sample()
         app.advance()
@@ -214,7 +261,7 @@ enum Media {
                 network.page = page
                 try write(image(window), ".build/check-\(index)-" + page.rawValue)
             }
-            for room in [Workspace.security, .places, .timeline, .devices] {
+            for room in [Workspace.security, .places, .timeline, .devices, .connection, .changes] {
                 app.go(room)
                 try write(image(window), ".build/check-\(index)-" + room.rawValue)
             }
@@ -239,5 +286,25 @@ enum Media {
         app.journal.records[0].alias = String(repeating: "Long device label ", count: 6)
         window.setContentSize(NSSize(width: 840, height: 570))
         try write(image(window), ".build/laptop-light")
+
+        // Stress the real layout in a separate accessibility appearance. Never
+        // change the Mac's settings or include these QA windows in public media.
+        app.tryLab()
+        if var dense = network.inventory, let context = app.book.context {
+            dense.nodes[1].name = String(repeating: "Engineering bench ", count: 4)
+            for number in 17...48 {
+                dense.ports?.append(.init(device: "access", name: String(number), state: "Down"))
+            }
+            let reading = SourceReading(environmentID: context.environmentID, sessionID: context.sessionID,
+                                        date: network.clock, map: dense)
+            network.display(reading, station: "access")
+            guard PortFace(network.current!)?.jacks.count == 48 else { throw Failure.verification }
+            window.appearance = NSAppearance(named: .accessibilityHighContrastDarkAqua)
+            window.setContentSize(NSSize(width: 1100, height: 880))
+            window.contentView = NSHostingView(rootView: PilotWindow(app: app).tint(.blue)
+                .environment(\.sizeCategory, .accessibilityMedium))
+            try await Task.sleep(nanoseconds: 350_000_000)
+            try write(image(window), ".build/check-48-contrast")
+        }
     }
 }

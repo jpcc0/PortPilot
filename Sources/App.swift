@@ -79,9 +79,10 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
         }
         open()
         if capture {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            Task { @MainActor in
                 do {
-                    try Media.run(self)
+                    try await Task.sleep(nanoseconds: 500_000_000)
+                    try await Media.run(self)
                     exit(0)
                 } catch {
                     fputs("Capture failed: \(error)\n", stderr)
