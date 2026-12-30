@@ -145,16 +145,10 @@ struct PortMap: Codable, Equatable {
     }
     func node(_ id: String) -> Station? { nodes.first { $0.id == id } }
     func links(at id: String) -> [Link] { links.filter { $0.a == id || $0.b == id } }
-    var entry: String {
-        let direct = links(at: "mac").filter { $0.reported && $0.port("mac") == interface }
-        if direct.count == 1, let name = direct.first?.neighbor(of: "mac") { return name }
-        return "mac"
-    }
+    var entry: String { reportedSwitch?.device ?? "mac" }
     var attachment: String? {
-        guard entry != "mac", let target = node(entry), let edge = links(at: "mac").first(where: {
-            $0.neighbor(of: "mac") == target.id && $0.reported && $0.port("mac") == interface
-        }) else { return nil }
-        return target.name + " · " + edge.port(target.id)
+        guard let port = reportedSwitch, let target = node(port.device) else { return nil }
+        return target.name + " · " + port.name
     }
     func matches(_ link: LinkState) -> Bool {
         guard interface == link.id, let ip = node("mac")?.ip else { return false }
@@ -234,6 +228,7 @@ struct NetworkSnapshot: Codable, Identifiable {
     var sessionID: UUID? = nil
     var neighborDate: Date? = nil
     var servicesDate: Date? = nil
+    var linkDate: Date? = nil
 
     struct Change {
         var field: String
@@ -241,11 +236,22 @@ struct NetworkSnapshot: Codable, Identifiable {
         var new: String
         var key: String? = nil
     }
-    func changes(from old: NetworkSnapshot) -> [Change] {
-        var changes = [Change]()
+    func changes(from old: NetworkSnapshot) -> [Change] { comparison(from: old).changes }
+    func confirmedFields(from old: NetworkSnapshot) -> Set<String> { comparison(from: old).confirmed }
+
+    private func fresh(_ timestamp: Date?) -> Bool {
+        guard let timestamp else { return false }
+        return (-60...900).contains(date.timeIntervalSince(timestamp))
+    }
+
+    private func comparison(from old: NetworkSnapshot) -> SnapshotComparison {
+        var result = SnapshotComparison()
+        if let a = old.environmentID, let b = environmentID, a != b {
+            result.missing.insert("environment")
+            return result
+        }
         func compare(_ label: String, _ before: String?, _ after: String?) {
-            guard let before = before, let after = after, !before.isEmpty, !after.isEmpty, before != after else { return }
-            changes.append(Change(field: label, old: before, new: after))
+            result.compare(label, before, after)
         }
         compare("Interface", old.link.id, link.id)
         compare("Link status", old.link.status, link.status)
@@ -255,10 +261,11 @@ struct NetworkSnapshot: Codable, Identifiable {
         if old.link.gateways == link.gateways {
             compare("Default gateway", old.link.defaultGateways?.joined(separator: ", "), link.defaultGateways?.joined(separator: ", "))
         }
-        if old.link.dnsScope == link.dnsScope {
-            compare("DNS servers", old.link.dns.joined(separator: ", "), link.dns.joined(separator: ", "))
-        } else {
+        if !old.link.dns.isEmpty && !link.dns.isEmpty {
             compare("DNS source", old.link.dnsScope, link.dnsScope)
+            if old.link.dnsScope == link.dnsScope {
+                compare("DNS servers", old.link.dns.joined(separator: ", "), link.dns.joined(separator: ", "))
+            }
         }
         compare("IPv6 / prefix", old.link.addresses(ipv6: true), link.addresses(ipv6: true))
         if old.link.primaryRoute != nil {
@@ -277,41 +284,27 @@ struct NetworkSnapshot: Codable, Identifiable {
         compare("Service priority", old.link.serviceOrder.map(String.init), link.serviceOrder.map(String.init))
         compare("Address method", old.link.ipv4Method, link.ipv4Method)
         compare("IPv6 method", old.link.ipv6Method, link.ipv6Method)
-        compare("LLDP neighbor", old.neighbor, neighbor)
-        compare("Reported switch port", old.attachment, attachment)
-        if let before = old.infrastructure, let now = infrastructure {
-            for current in now.nodes.sorted(by: { $0.id < $1.id }) {
-                guard let previous = before.node(current.id) else {
-                    changes.append(Change(field: "Infrastructure added", old: "Absent from report", new: current.name))
-                    continue
-                }
-                compare("Firmware · " + current.name, previous.firmware, current.firmware)
-                compare("Availability · " + current.name, previous.availability, current.availability)
-                compare("VLAN · " + current.name, previous.vlan, current.vlan)
-            }
-            for previous in before.nodes where now.node(previous.id) == nil {
-                changes.append(Change(field: "Missing from inventory", old: previous.name, new: "Absent from report"))
-            }
-            for edge in now.links where edge.reported {
-                let pairs = before.links(at: edge.a).filter { $0.reported && $0.neighbor(of: edge.a) == edge.b }
-                guard pairs.count == 1, let previous = pairs.first else { continue }
-                let label = now.node(edge.a)?.name ?? "Station"
-                compare("VLAN · " + label, previous.vlan, edge.vlan)
-                compare("Port speed · " + label, previous.speed, edge.speed)
-                if ![edge.a, edge.b].contains("mac") {
-                    compare("Port assignment · " + label, previous.port(edge.a) + " ↔ " + previous.port(edge.b), edge.portA + " ↔ " + edge.portB)
-                }
-            }
+        if old.fresh(old.neighborDate), fresh(neighborDate) {
+            compare("LLDP neighbor", old.neighbor, neighbor)
+        } else if old.neighbor != nil {
+            result.missing.insert("LLDP")
         }
-        if let was = old.services, let now = services {
+        result.inventory(old, self)
+        if let was = old.services, let now = services,
+           old.fresh(old.servicesDate), fresh(servicesDate) {
+            func key(_ service: String) -> String { "Bonjour\u{1f}" + service }
+            for item in Set(was).intersection(now) { result.confirmed.insert(key(item)) }
             for item in Set(was).subtracting(now).sorted() {
-                changes.append(Change(field: "Service no longer seen", old: item, new: "Not advertised in this observation"))
+                result.changes.append(Change(field: "Service no longer seen", old: item,
+                    new: "Not advertised in this observation", key: key(item)))
             }
             for item in Set(now).subtracting(was).sorted() {
-                changes.append(Change(field: "New advertisement", old: "Not seen before", new: item))
+                result.changes.append(Change(field: "New advertisement", old: "Not seen before", new: item, key: key(item)))
             }
+        } else if old.services != nil {
+            result.missing.insert("Bonjour")
         }
-        return changes
+        return result
     }
     func unavailable(from old: NetworkSnapshot) -> [String] {
         var fields = [String]()
@@ -335,7 +328,7 @@ struct NetworkSnapshot: Codable, Identifiable {
         }
         if old.neighbor != nil && neighbor == nil { fields.append("LLDP") }
         if old.services != nil && services == nil { fields.append("Bonjour") }
-        return fields
+        return Set(fields).union(comparison(from: old).missing).sorted()
     }
 }
 
