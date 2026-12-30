@@ -66,7 +66,7 @@ struct SettingsView: View {
                         Toggle("Open PortPilot at login", isOn: Binding(
                             get: { status == .enabled || status == .sample }, set: setLogin
                         )).labelsHidden().toggleStyle(.switch)
-                            .disabled(status != .disabled && status != .enabled)
+                            .disabled(![.disabled, .enabled, .unavailable].contains(status))
                     }
                     Text(registrationFailed && !readOnly ? LoginItem.State.failed.message : status.message)
                         .font(.callout).foregroundColor(.secondary)

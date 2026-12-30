@@ -14,7 +14,7 @@ enum LoginItem {
             case .disabled: return "Login is off. You can still close the window and keep monitoring in the menu bar."
             case .needsApproval: return "Approval required. Allow PortPilot in Login Items, then return here to check its status."
             case .needsInstall: return "Quit this copy. Move PortPilot to Applications or run \(LoginItem.installCommand) in the project folder, then open the installed app."
-            case .unavailable: return "macOS couldn’t find this login item. Reopen PortPilot from Applications and check Login Items."
+            case .unavailable: return "No login item found. Turn on the switch to ask macOS to register this app."
             case .failed: return "macOS couldn’t change the login item. Check Login Items, then try again from Applications."
             case .sample: return "Sample settings are read-only. Choose “Use this Mac” to edit them."
             }
@@ -66,11 +66,17 @@ enum LoginItem {
     static func update(_ enabled: Bool, read: () -> State, change: () throws -> Void) -> State {
         let before = read()
         switch (before, enabled) {
-        case (.disabled, true), (.enabled, false), (.needsApproval, false): break
+        // On an installed, newly copied bundle macOS can report notFound before
+        // the first registration. Only an explicit enable action may retry it.
+        case (.disabled, true), (.unavailable, true), (.enabled, false), (.needsApproval, false): break
         default: return before
         }
         do { try change() }
-        catch { /* The resolved state below determines whether the request succeeded. */ }
+        catch {
+            if CommandLine.arguments.contains("--enable-login") {
+                fputs("ServiceManagement registration returned error \((error as NSError).code).\n", stderr)
+            }
+        }
         let after = read()
         if enabled && after == .needsApproval { return .needsApproval }
         return after == (enabled ? .enabled : .disabled) ? after : .failed

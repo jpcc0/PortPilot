@@ -51,12 +51,15 @@ enum LoginTests {
         precondition(apply(false, result: .disabled) == .disabled)
         precondition(apply(false, result: .failed) == .disabled && writes == 5)
         precondition(apply(true, result: .disabled) == .failed)
-        for state in [LoginItem.State.needsInstall, .sample, .unavailable] {
+        current = .unavailable
+        precondition(apply(false, result: .disabled) == .unavailable && writes == 6)
+        precondition(apply(true, result: .enabled) == .enabled && writes == 7)
+        for state in [LoginItem.State.needsInstall, .sample] {
             current = state
             precondition(apply(true, result: .enabled) == state)
             precondition(apply(false, result: .disabled) == state)
         }
-        precondition(writes == 6)
+        precondition(writes == 7)
         print("PASS login launch events, installed app paths, macOS approval, revoked consent, failures and sample isolation")
     }
 }
