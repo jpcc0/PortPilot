@@ -8,7 +8,7 @@ extension ConnectionRoom {
         var target: UUID?
     }
     private func hops(_ snapshot: NetworkSnapshot) -> [Hop] {
-        let records = app.showingSaved ? (app.activePlace?.records ?? []) : app.journal.live
+        let records = app.showingSaved ? (app.activePlace?.records ?? []) : app.currentHardware
         let chain = AtlasGraph.accessories(records, for: snapshot.link.id, saved: app.showingSaved)
         var path = [Hop(title: "This Mac", caption: snapshot.link.id, role: .computer)]
         for device in chain.dropLast() {
@@ -27,7 +27,7 @@ extension ConnectionRoom {
     func path(_ snapshot: NetworkSnapshot) -> some View {
         let route = hops(snapshot)
         let traffic = snapshot.link.media == "100 Mb/s" ? TelemetrySample.reduced : TelemetrySample.standard
-        let download = app.demo ? TrafficPlot.rate(traffic.points.last?.received) : rate
+        let download = app.showingSaved ? nil : (app.demo ? TrafficPlot.rate(traffic.points.last?.received) : rate)
         let changed = !app.showingSaved && changes.contains { ["Ethernet media", "Reported switch port"].contains($0.field) }
         return VStack(spacing: 12) {
             Divider()
@@ -73,7 +73,8 @@ extension ConnectionRoom {
     func unknown(_ snapshot: NetworkSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             Label(snapshot.neighbor == nil ? "Switch port unknown" : "LLDP · " + (snapshot.neighbor ?? ""), systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
-            Text("macOS reports local settings. A client address alone cannot identify a socket. Add a dated switch report, an LLDP neighbor or a label you verified yourself.")
+            Text(!app.showingSaved && net.mapOld ? "The last switch report expired. Read the source again to verify the port." :
+                 "macOS reports local settings. A client address alone cannot identify a socket. Add a dated switch report, an LLDP neighbor or a label you verified yourself.")
                 .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             if !app.showingSaved && !app.demo {
                 HStack {

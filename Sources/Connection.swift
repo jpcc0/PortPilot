@@ -163,7 +163,7 @@ struct ConnectionRoom: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if let message = app.problem ?? app.warning ?? net.issue {
+                    if let message = app.problem ?? app.warning ?? (net.stale ? nil : net.issue) {
                         Label(message, systemImage: "info.circle").foregroundColor(amber)
                     }
                     if let snapshot = app.connection {
@@ -204,17 +204,26 @@ struct ConnectionRoom: View {
         } message: {
             Text("Save attached devices, network settings and current reports as a local reference. Keep the same name to add a version. Accessory approvals stay unchanged.")
         }
-        .task(id: (net.selected?.anchor ?? "") + (app.demo ? "sample" : "local") + String(app.showingSaved)) {
+        .task(id: samplingKey) {
             rate = nil
-            guard !app.demo, !app.showingSaved, let link = net.selected else { return }
+            guard !samplingKey.isEmpty, let link = net.selected else { return }
             var history = TrafficHistory()
-            history.ingest(await TelemetryCounters.sample(link.id))
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-            guard !Task.isCancelled, !app.demo else { return }
-            history.ingest(await TelemetryCounters.sample(link.id))
-            guard !Task.isCancelled, let latest = history.points.last else { return }
-            rate = TrafficPlot.rate(latest.received)
+            while !Task.isCancelled {
+                let sample = await TelemetryCounters.sample(link.id)
+                guard !Task.isCancelled else { return }
+                history.ingest(sample)
+                rate = sample?.up == true ? history.points.last.map { TrafficPlot.rate($0.received) } : nil
+                do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+            }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in foreground = true }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in foreground = false }
+    }
+    @State private var foreground = NSApp?.isActive ?? false
+    var samplingKey: String {
+        guard !app.demo, !app.showingSaved, app.showingWindow, foreground, !net.stale,
+              let link = net.selected, link.status != "Inactive" else { return "" }
+        return link.anchor + "|" + link.media
     }
     func prepare() {
         name = app.activePlace?.name ?? ""
@@ -269,8 +278,8 @@ struct ConnectionRoom: View {
             Text("Reference saved " + app.stamp(net.baselineID == nil ? app.activePlace?.date ?? snapshot.date : snapshot.date)).foregroundColor(.secondary)
         } else if let item = changes.first {
             Text("\(item.field) changed from \(item.old) to \(item.new).")
-        } else if let match = app.book.suggestion(current: snapshot, hardware: app.journal.live), app.activePlace == nil {
-            let reasons = match.reasons(snapshot, live: app.journal.live).joined(separator: ", ")
+        } else if let match = app.book.suggestion(current: snapshot, hardware: app.currentHardware), app.activePlace == nil {
+            let reasons = match.reasons(snapshot, live: app.currentHardware).joined(separator: ", ")
             Button("Possible match · " + match.name + " · " + reasons) {
                 app.highlightedProfile = match.id
                 app.go(.places)
@@ -303,7 +312,7 @@ struct ConnectionRoom: View {
         }
     }
     var attached: some View {
-        let records = app.showingSaved ? (app.activePlace?.records ?? []) : app.journal.live
+        let records = app.showingSaved ? (app.activePlace?.records ?? []) : app.currentHardware
         return VStack(alignment: .leading, spacing: 9) {
             Divider()
             HStack {
@@ -311,7 +320,9 @@ struct ConnectionRoom: View {
                 Spacer()
                 Button("Show devices") { app.go(.devices) }.buttonStyle(.link)
             }
-            if records.isEmpty { Text("Connect a dock, drive or other accessory to see it here.").foregroundColor(.secondary) }
+            if records.isEmpty {
+                Text(!app.showingSaved && (app.problem != nil || app.loading) ? "Waiting for a fresh hardware reading." : "Connect a dock, drive or other accessory to see it here.").foregroundColor(.secondary)
+            }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 144), alignment: .leading)], alignment: .leading) {
                 ForEach(records) { item in
                     Button { app.navigate(item.id) } label: {
@@ -323,9 +334,23 @@ struct ConnectionRoom: View {
     }
     var unavailable: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(net.busy ? "Reading this Mac…" : (net.stale ? "Connection unavailable" : "No network connection")).font(.title2.bold())
-            Text("Local accessories remain visible. Connect Ethernet or Wi-Fi, then refresh the connection.").foregroundColor(.secondary)
-            Button("Refresh") { app.refresh() }.disabled(net.busy || app.demo)
+            Label(net.busy ? "Checking this Mac…" : (net.stale ? "Network check missed" : "No network connection"),
+                  systemImage: net.stale ? "clock.badge.exclamationmark" : "network")
+                .font(.title2.bold())
+            if net.stale {
+                if let date = net.observed {
+                    Text("Last successful reading · " + app.stamp(date)).monospacedDigit().foregroundColor(.secondary)
+                }
+                Text(app.demo ? "This simulated check failed. The saved setup is unchanged. Retry to see the new link and port." :
+                        "PortPilot will retry automatically. The previous reading is excluded from current comparisons.")
+            } else if !net.busy {
+                Text("Connect Ethernet or Wi-Fi. PortPilot will check again automatically.").foregroundColor(.secondary)
+            }
+            if app.demo {
+                Button("Retry sample check") { app.simulateRefresh(2) }.buttonStyle(.borderedProminent)
+            } else {
+                Button("Retry now") { app.refresh() }.disabled(net.busy)
+            }
         }
     }
     var footer: some View {
@@ -344,8 +369,14 @@ struct ConnectionRoom: View {
                 Spacer()
                 Button("Use this Mac") { app.live() }
             } else {
-                Button("Use this Mac") { app.refresh() }.disabled(net.busy).keyboardShortcut("r")
+                if !reviewing || app.connection == nil {
+                    Button { app.refresh() } label: {
+                        Label(net.busy ? "Checking…" : "Refresh now", systemImage: "arrow.clockwise")
+                    }.disabled(net.busy).keyboardShortcut("r")
+                }
+                Text("Every " + app.cadence.label).font(.callout).foregroundColor(.secondary)
                 Spacer()
+                Button("Settings…") { app.openSettings?() }.buttonStyle(.link)
                 Button("Try sample lab") { app.tryLab() }
             }
         }.padding(.horizontal, 18).frame(height: 43).background(surface)

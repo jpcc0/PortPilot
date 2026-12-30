@@ -19,42 +19,82 @@ enum InventoryError: LocalizedError {
     }
 }
 
+/// Only registry or disk events extend the quiet period. Manual requests and
+/// timer ticks share the pending scan without postponing it.
+struct InventoryBatch {
+    private let limit: DispatchTime
+    private(set) var due: DispatchTime
+
+    init(at now: DispatchTime) {
+        limit = now + .seconds(2)
+        due = now + .milliseconds(600)
+    }
+
+    mutating func noteEvent(at now: DispatchTime) {
+        due = min(limit, now + .milliseconds(600))
+    }
+}
+
 /// Main-thread entry point. All registrations, callbacks and reads use one serial queue.
 final class Inventory {
     private var monitor: Monitor?
     private let makeSession: () -> DASession?
+    private var receive: ((Result<[Device], Error>) -> Void)?
+    private(set) var observed: Date?
 
     init(makeSession: @escaping () -> DASession? = { DASessionCreate(nil) }) {
         self.makeSession = makeSession
     }
 
+    #if TESTING
+    private var fixture: (() throws -> [Device])?
+    convenience init(readFixture: @escaping () throws -> [Device]) {
+        self.init(makeSession: { nil })
+        fixture = readFixture
+    }
+    #endif
+
     func start(_ receive: @escaping (Result<[Device], Error>) -> Void) {
-        #if TESTING
-        LiveAccess.check()
-        #endif
         stop()
+        self.receive = receive
+        resume()
+    }
+
+    func resume() {
+        guard receive != nil else { return }
+        if monitor != nil { refresh(); return }
         let worker = Monitor(makeSession: makeSession)
+        #if TESTING
+        if fixture == nil { LiveAccess.check() }
+        worker.read = fixture
+        #endif
         monitor = worker
-        worker.queue.async {
-            worker.deliver = { [weak self, weak worker] result in
-                DispatchQueue.main.async { [weak self, weak worker] in
-                    guard let worker = worker, self?.monitor === worker else { return }
-                    receive(result)
-                }
+        worker.deliver = { [weak self, weak worker] result, date in
+            DispatchQueue.main.async { [weak self, weak worker] in
+                guard let self, let worker, self.monitor === worker else { return }
+                if case .success = result { self.observed = date }
+                self.receive?(result)
             }
-            worker.begin()
         }
+        worker.queue.async { worker.begin() }
     }
 
     func refresh() {
         guard let worker = monitor else { return }
-        worker.queue.async { worker.refresh() }
+        let requested = DispatchTime.now()
+        worker.queue.async { worker.refresh(requested) }
+    }
+
+    func pause() {
+        guard let worker = monitor else { return }
+        monitor = nil // Reject queued deliveries immediately, even during a read.
+        worker.queue.async { worker.end() }
     }
 
     func stop() {
-        guard let worker = monitor else { return }
-        monitor = nil
-        worker.queue.async { worker.end() }
+        pause()
+        receive = nil
+        observed = nil
     }
 
     deinit { stop() }
@@ -68,8 +108,14 @@ final class Inventory {
 }
 
 private final class Monitor {
-    let queue = DispatchQueue(label: "PortPilot.inventory", qos: .utility)
-    var deliver: ((Result<[Device], Error>) -> Void)?
+    // Wake and restart also wait for teardown of the preceding generation.
+    private static let serial = DispatchQueue(label: "PortPilot.inventory", qos: .utility)
+    let queue = Monitor.serial
+    var deliver: ((Result<[Device], Error>, Date) -> Void)?
+    var read: (() throws -> [Device])?
+    private var batch: InventoryBatch?
+    private var completed: DispatchTime?
+    private var retrying = false
     private let makeSession: () -> DASession?
     private var session: DASession?
     private var port: IONotificationPortRef?
@@ -117,6 +163,7 @@ private final class Monitor {
     }
 
     func begin() {
+        if read != nil { schedule(); return }
         do {
             guard let session = makeSession() else { throw InventoryError.disk }
             self.session = session
@@ -146,32 +193,64 @@ private final class Monitor {
                     Monitor.drain(iterator) // consume existing services to arm the notification
                 }
             }
+            read = { try Registry.snapshot(session) }
             schedule()
         } catch {
             end()
-            deliver?(.failure(error))
+            completed = .now()
+            deliver?(.failure(error), Date())
         }
     }
 
-    func refresh() {
-        if port == nil { begin() } else { schedule() }
+    func refresh(_ requested: DispatchTime) {
+        // A scan already running when this request was queued has answered it.
+        if let completed, requested <= completed { return }
+        schedule(event: false)
     }
 
-    /// A single trailing scan collects asynchronously published functions of a composite device.
-    private func schedule() {
-        pending?.cancel()
-        let job = DispatchWorkItem { [weak self] in
-            guard let self = self, let session = self.session else { return }
-            self.pending = nil
-            self.deliver?(Result { try Registry.snapshot(session) })
+    private func schedule(event: Bool = true) {
+        let now = DispatchTime.now()
+        if batch != nil {
+            if event { batch?.noteEvent(at: now) }
+            return
         }
+        let next = InventoryBatch(at: now)
+        batch = next
+        enqueue(at: next.due)
+    }
+
+    // Maintain only one queued task, even during a long stream of notifications.
+    private func enqueue(at deadline: DispatchTime) {
+        let job = DispatchWorkItem { [weak self] in self?.scan() }
         pending = job
-        queue.asyncAfter(deadline: .now() + .milliseconds(600), execute: job)
+        queue.asyncAfter(deadline: deadline, execute: job)
+    }
+
+    private func scan() {
+        guard let due = batch?.due else { return }
+        if DispatchTime.now() < due { enqueue(at: due); return }
+        batch = nil
+        pending = nil
+        guard let read else { begin(); return } // Retry failed observer registration.
+        let date = Date()
+        let result = Result { try read() }
+        completed = .now()
+        // Hot-plug can invalidate the iterator mid-read. Allow one settled retry
+        // before surfacing the gap. A failed read is never an empty inventory.
+        if case .failure(InventoryError.interrupted) = result, !retrying {
+            retrying = true
+            schedule()
+            return
+        }
+        retrying = false
+        deliver?(result, date)
     }
 
     func end() {
         pending?.cancel()
         pending = nil
+        batch = nil
+        read = nil
         Monitor.lock.lock()
         Monitor.workers.removeValue(forKey: UInt(bitPattern: context))
         Monitor.lock.unlock()

@@ -12,7 +12,7 @@ struct AtlasView: View {
 
     var body: some View {
         if let link = network.selected {
-            let graph = AtlasGraph(link: link, records: app.journal.records, map: network.inventory, notice: network.neighbor,
+            let graph = AtlasGraph(link: link, records: app.currentHardware, map: network.inventory, notice: network.neighbor,
                                    stale: network.stale, historical: network.mapOld, logical: network.logicalTopology,
                                    inferred: inferred, sample: network.sample, includeAccessories: accessories)
             GeometryReader { geometry in

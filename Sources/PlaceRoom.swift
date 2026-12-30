@@ -14,7 +14,7 @@ struct PlaceRoom: View {
     @State private var expectedHardware: [Device] = []
     @State private var changed = false
 
-    var suggested: SavedPlace? { app.book.suggestion(current: network.current, hardware: app.journal.live) }
+    var suggested: SavedPlace? { app.book.suggestion(current: network.current, hardware: app.currentHardware) }
     var current: SavedPlace? {
         app.book.places.first { $0.id == app.highlightedProfile } ?? suggested ?? app.book.places.last
     }
@@ -98,8 +98,8 @@ struct PlaceRoom: View {
     }
 
     func detail(_ item: SavedPlace) -> some View {
-        let changes = item.compare(network.current, journal: app.journal)
-        let match = item.reasons(network.current, live: app.journal.live)
+        let changes = item.compare(network.current, journal: app.journal, hardwareAvailable: !app.loading && app.problem == nil)
+        let match = item.reasons(network.current, live: app.currentHardware)
         return VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text(item.name).font(.headline).lineLimit(2)

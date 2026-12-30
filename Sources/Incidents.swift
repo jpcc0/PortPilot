@@ -192,7 +192,7 @@ struct SavedPlace: Identifiable, Codable {
         return matches
     }
 
-    func compare(_ snapshot: NetworkSnapshot?, journal: Journal) -> [NetworkSnapshot.Change] {
+    func compare(_ snapshot: NetworkSnapshot?, journal: Journal, hardwareAvailable: Bool = true) -> [NetworkSnapshot.Change] {
         var result = [NetworkSnapshot.Change]()
         if let expected = network {
             if let now = snapshot, let environment = now.environmentID, groupID != environment {
@@ -205,6 +205,10 @@ struct SavedPlace: Identifiable, Codable {
             } else {
                 result.append(.init(field: "Network", old: expected.link.id, new: "Unavailable"))
             }
+        }
+        guard hardwareAvailable else {
+            result.append(.init(field: "Hardware", old: "Saved arrangement", new: "Unverified · waiting for devices"))
+            return result
         }
         for item in records {
             guard let current = journal.record(item.id), current.connected else {

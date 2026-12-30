@@ -107,7 +107,14 @@ enum Registry {
     private static func each(_ type: String, _ visit: (io_service_t) -> Void) throws {
         var iterator: io_iterator_t = 0
         let result = IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching(type), &iterator)
-        guard result == KERN_SUCCESS else { throw InventoryError.registry(result) }
+        try consume(status: result, iterator: iterator, visit)
+    }
+
+    static func consume(status: kern_return_t, iterator: io_iterator_t, _ visit: (io_service_t) -> Void) throws {
+        guard status == KERN_SUCCESS else { throw InventoryError.registry(status) }
+        // IOServiceGetMatchingServices returns success and a null iterator for
+        // an empty class. No iterator exists to release or check for invalidation.
+        guard iterator != 0 else { return }
         defer { IOObjectRelease(iterator) }
         while true {
             let service = IOIteratorNext(iterator)

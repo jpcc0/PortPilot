@@ -50,3 +50,28 @@ struct LocalStore {
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess ? key : nil
     }
 }
+
+/// Only the process holding this descriptor may load and update live history.
+/// The OS releases the lock on exit, including a crash. Never unlink a locked file.
+final class HistoryLease {
+    enum Failure: Error { case busy, unavailable }
+    private let descriptor: Int32
+
+    init(directory: URL) throws {
+        let file = directory.appendingPathComponent(".monitor.lock")
+        let fd = open(file.path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0o600)
+        guard fd >= 0 else { throw Failure.unavailable }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
+            close(fd)
+            throw Failure.unavailable
+        }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            let error = errno
+            close(fd)
+            throw error == EWOULDBLOCK ? Failure.busy : Failure.unavailable
+        }
+        descriptor = fd
+    }
+    deinit { close(descriptor) }
+}

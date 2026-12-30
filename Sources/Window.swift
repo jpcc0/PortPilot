@@ -131,7 +131,7 @@ struct PilotWindow: View {
                 Button(app.nextTitle) { app.advance() }.buttonStyle(.borderedProminent)
             } else {
                 Button { app.openSettings?() } label: { Image(systemName: "gearshape") }.buttonStyle(.plain).accessibilityLabel("Settings")
-                Text("\(app.journal.live.count) connected").foregroundColor(.secondary)
+                Text(app.problem != nil ? "Last known devices" : (app.loading ? "Reading devices…" : "\(app.journal.live.count) connected")).foregroundColor(.secondary)
                 if app.loading { ProgressView().controlSize(.small) }
                 Button { app.refresh() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.plain).help("Refresh (⌘R)").accessibilityLabel("Refresh inventory").keyboardShortcut("r")
                 Spacer()

@@ -18,7 +18,11 @@ import Foundation
         try testCases()
         try testScopes()
         try testReplay()
-        if CommandLine.arguments.contains("--live-check") { try liveCheck(); try testNetworkWatch(); try testLiveTelemetry() }
+        try HardwareRefreshTests.run()
+        try LoginTests.run()
+        testMonitoring()
+        try testHistoryLease()
+        if CommandLine.arguments.contains("--live-check") { try liveCheck(); try testNetworkWatch(); try testLiveTelemetry(); testLiveMonitor() }
         print("PortPilot checks passed")
     }
 }

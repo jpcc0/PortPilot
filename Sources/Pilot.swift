@@ -77,9 +77,20 @@ final class Pilot: ObservableObject {
     @Published var expanded = Set<UUID>()
     @Published var closed = Set<UUID>()
     private var serials = [String: String]()
+    @Published var cadence = RefreshCadence.regular
+    @Published var lastHardware: Date?
+    @Published var showingWindow = false
+    var schedule = RefreshSchedule()
+    var watchTimer: Timer?
+    var firstAttempt: Date?
+    var returnCheck: Date?
+    private var checkpoint: Date?
     private var monitor: Inventory?
     private var key: SymmetricKey?
     private var store: LocalStore?
+    private var lease: HistoryLease?
+    var openExisting: (() -> Void)?
+    var ownsHistory: Bool { lease != nil }
     private var gate = ReviewGate()
     private(set) var transient = false
     private var lastDevices = [Device]()
@@ -98,7 +109,8 @@ final class Pilot: ObservableObject {
         return journal.findings(for: id, against: chosen == nil ? nil : revision)
     }
     var reviewRoots: [Record] {
-        journal.live.filter { r in r.parent == nil && journal.findings(for: r.id).contains(where: { $0.actionable }) }
+        guard problem == nil && !loading else { return [] }
+        return journal.live.filter { r in r.parent == nil && journal.findings(for: r.id).contains(where: { $0.actionable }) }
     }
     var time: Date { demo ? journal.now : Date() }
     var serial: String? { selected.flatMap { serials[$0.device.token] } }
@@ -156,7 +168,7 @@ final class Pilot: ObservableObject {
         prefs.set(retention, forKey: "retention")
         prefs.set(notify, forKey: "notifications")
         statusUpdate?()
-        if !demo && !loading && problem == nil { reconcile(lastDevices) }
+        if !loading { monitor?.refresh() }
     }
     func requestNotifications(_ enabled: Bool) {
         guard !demo && !transient else { return }
@@ -174,7 +186,20 @@ final class Pilot: ObservableObject {
         #if TESTING
         LiveAccess.check()
         #endif
+        var acquired = lease
+        if !transient && acquired == nil {
+            do {
+                let directory = try LocalStore.userStore().url.deletingLastPathComponent()
+                acquired = try HistoryLease(directory: directory)
+            } catch HistoryLease.Failure.busy {
+                openExisting?()
+                return
+            } catch {
+                // A read-only home directory must not prevent live monitoring.
+            }
+        }
         reset()
+        lease = acquired
         demo = false
         room = .connection
         if !transient {
@@ -184,9 +209,11 @@ final class Pilot: ObservableObject {
             showCount = prefs.bool(forKey: "count")
             retention = prefs.integer(forKey: "retention")
             notify = prefs.bool(forKey: "notifications")
+            cadence = .stored(prefs.integer(forKey: "localRefreshSeconds"))
         }
         loading = true
-        if !transient {
+        if !transient && !ownsHistory { warning = "History is unavailable. Monitoring in memory only." }
+        if ownsHistory {
             do {
                 let destination = try LocalStore.userStore()
                 journal = try destination.read()
@@ -201,24 +228,50 @@ final class Pilot: ObservableObject {
             do { book = try file.read(); bookStore = file }
             catch { warning = "Incident history could not be loaded. Original preserved. New observations are temporary." }
         }
-        network.enter(demo: false, preferred: nil, persist: !transient)
+        firstAttempt = Date()
+        network.enter(demo: false, preferred: nil, persist: ownsHistory)
         startContext()
+        startMonitoring()
         monitor = Inventory()
         monitor?.start { [weak self] result in
             guard let self = self else { return }
             self.loading = false
             switch result {
             case .success(let devices):
+                guard let observed = self.monitor?.observed else { return }
+                guard !self.cadence.expired(observed, now: Date()) else {
+                    self.missedHardware("Hardware check overdue. Showing the last known devices.")
+                    return
+                }
+                let same = self.lastHardware != nil && self.problem == nil && self.lastDevices == devices &&
+                    self.journal.live.count == devices.filter { self.showInternal || !$0.internalDevice }.count
                 self.problem = nil
+                self.lastHardware = observed
                 self.lastDevices = devices
-                self.reconcile(devices)
+                if same {
+                    // A heartbeat can advance last seen without rewriting unchanged history or issuing alerts.
+                    var state = self.journal
+                    for i in state.records.indices where state.records[i].connected { state.records[i].last = observed }
+                    self.journal = state
+                    if observed.timeIntervalSince(self.checkpoint ?? .distantPast) >= 300 { self.save() }
+                } else {
+                    self.reconcile(devices, at: observed)
+                }
             case .failure(let error):
-                self.problem = error.localizedDescription
-                self.gap("Inventory unavailable")
+                self.missedHardware(error.localizedDescription)
             }
         }
     }
+    func missedHardware(_ reason: String) {
+        guard !demo else { return }
+        let firstMiss = problem == nil
+        problem = reason
+        loading = false
+        if firstMiss { gap("Inventory unavailable") }
+    }
     func stop() {
+        if monitoring && !demo && !transient && lastHardware != nil { save() }
+        stopMonitoring()
         go(.devices)
         replay.reset()
         network.leave()
@@ -227,22 +280,40 @@ final class Pilot: ObservableObject {
         timer?.invalidate()
         do { try bookStore?.flush() }
         catch { warning = "Unable to save incident history. Check disk space and permissions." }
+        lease = nil
     }
     func gap(_ reason: String) {
         guard !demo else { return }
-        if reason == "Mac went to sleep" { replay.gap(); network.pause() }
+        if reason == "Mac went to sleep" {
+            guard monitoring else { return }
+            stopMonitoring()
+            replay.gap()
+            network.pause()
+            monitor?.pause()
+            problem = "Waiting for a hardware check after sleep."
+            loading = false
+        }
         journal.gap(at: Date(), reason: reason)
         save()
     }
-    func refresh() {
-        if !demo { network.resume() }
-        if !demo { loading = true; monitor?.refresh() }
+    func wake() {
+        guard !demo, monitor != nil else { return }
+        firstAttempt = Date()
+        returnCheck = firstAttempt
+        startMonitoring()
+        network.resume()
+        monitor?.resume()
     }
-    private func reconcile(_ devices: [Device]) {
+    func refresh() {
+        guard !demo, monitoring else { return }
+        network.refresh()
+        monitor?.refresh()
+    }
+    private func reconcile(_ devices: [Device], at observed: Date) {
         let visible = devices.filter { showInternal || !$0.internalDevice }
         serials = [:]
         for d in visible { if let value = d.serial { serials[d.token] = clean(value) } }
-        journal.observe(visible, at: Date(), key: key)
+        journal.observe(visible, at: observed, key: key)
         if selected == nil {
             let previous = previousSelection.flatMap { journal.record($0) }
             select(previous?.connected == true ? previous : journal.live.first { $0.parent == nil })
@@ -284,6 +355,11 @@ final class Pilot: ObservableObject {
         savedView = false
         portFocus = "mac"
         inspectingChange = false
+        lastHardware = nil
+        firstAttempt = nil
+        returnCheck = nil
+        checkpoint = nil
+        cadence = .regular
         store = nil
         bookStore = nil
         book = Casebook()
@@ -370,7 +446,7 @@ final class Pilot: ObservableObject {
     func save() {
         if !demo {
             if retention > 0 { journal.trim(before: Date().addingTimeInterval(-Double(retention)*86400)) }
-            do { try store?.write(journal) }
+            do { try store?.write(journal); checkpoint = Date() }
             catch { warning = "Could not save history. Check available space and folder permissions." }
         }
         persistBook()
@@ -447,9 +523,10 @@ final class Pilot: ObservableObject {
             }
             network.resetSources()
             startContext()
-            persistBook()
+            // Commit the deletion before a failed or delayed read can interrupt rediscovery.
+            save()
             selectedReset()
-            if demo { sample() } else { reconcile(lastDevices) }
+            if demo { sample() } else { lastHardware = nil; loading = true; refresh() }
             return
         }
         guard let r = selected else { return }
@@ -492,7 +569,7 @@ final class Pilot: ObservableObject {
             book.activeHardware.removeAll()
             selection = nil
             if demo { journal.observe(DeskDemo.devices(step), at: time); select(journal.live.first) }
-            else { reconcile(lastDevices) }
+            else { lastHardware = nil; loading = true; refresh() }
         case .revoke: journal.revoke(r.id, at: time); chosen = nil
         default: break
         }

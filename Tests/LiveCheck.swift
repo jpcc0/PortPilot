@@ -11,6 +11,18 @@ private func verifyInventory(_ test: Bool, _ message: String) throws {
 
 /// Synthetic metadata only. These checks also run on CI without a physical accessory.
 func inventoryChecks() throws {
+    // An empty service class is a normal observation. The same null iterator
+    // accompanying an error must leave the previous inventory untouched.
+    try Registry.consume(status: 0, iterator: 0) { _ in preconditionFailure("Unexpected service") }
+    do {
+        try Registry.consume(status: 5, iterator: 0) { _ in preconditionFailure("Unexpected service") }
+        throw InventoryCheckFailure(message: "Registry failure treated as empty")
+    } catch InventoryError.registry(5) {}
+    try verifyInventory(try registryRows(Data(), status: 0).isEmpty, "No USB matches should be an empty scan")
+    try verifyInventory((try? registryRows(Data(), status: 1)) == nil, "Failed ioreg treated as empty")
+    try verifyInventory((try? registryRows(Data("invalid".utf8), status: 0)) == nil,
+                        "Malformed registry plist treated as empty")
+
     var device = Device(token: "sample", path: "test", name: "Keyboard")
     Registry.addInterface(&device, number: 0, code: 3, subclass: 0, proto: 1)
     try verifyInventory(!device.keyboard && device.kinds == [.hid], "Generic HID mistaken for keyboard")
@@ -49,6 +61,16 @@ func inventoryChecks() throws {
         && Registry.speeds[9] == nil, "Unknown speed should be unavailable")
 }
 
+private func registryRows(_ data: Data, status: Int32) throws -> [[String: Any]] {
+    guard status == 0 else { throw InventoryCheckFailure(message: "ioreg exited unsuccessfully") }
+    // ioreg emits no plist at all for a successful -r search with no matches.
+    if data.isEmpty { return [] }
+    guard let rows = try PropertyListSerialization.propertyList(from: data, format: nil) as? [[String: Any]] else {
+        throw InventoryCheckFailure(message: "Could not compare the registry plist")
+    }
+    return rows
+}
+
 private func compareIORegistry(_ devices: [Device]) throws {
     // One local cross-check, never part of monitoring. Keep the plist in memory and
     // emit neither identifying text nor raw descriptors, even on failure.
@@ -60,10 +82,7 @@ private func compareIORegistry(_ devices: [Device]) throws {
     try proc.run()
     let data = output.fileHandleForReading.readDataToEndOfFile()
     proc.waitUntilExit()
-    guard proc.terminationStatus == 0, let rows = try PropertyListSerialization.propertyList(
-        from: data, format: nil) as? [[String: Any]] else {
-        throw InventoryCheckFailure(message: "Could not compare the registry plist")
-    }
+    let rows = try registryRows(data, status: proc.terminationStatus)
     let usb = devices.filter { $0.transport.hasPrefix("USB") }
     try verifyInventory(rows.count == usb.count, "USB inventory changed. Retry with stable connections.")
     for row in rows {

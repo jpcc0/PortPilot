@@ -33,7 +33,7 @@ struct DirectoryRoom: View {
                              expiryCount: values.filter { now.timeIntervalSince($0.date) > 900 }.count)
     }
     private var hardware: [Record] {
-        guard source == "*" || source == "local" else { return [] }
+        guard app.problem == nil, !app.loading, source == "*" || source == "local" else { return [] }
         let previous = history ? Set(app.book.events.compactMap {
             $0.environmentID == network.environmentID ? $0.recordID : nil
         }) : []

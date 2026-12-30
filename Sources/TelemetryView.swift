@@ -62,7 +62,7 @@ struct InterfaceInspector: View {
 
     var body: some View {
         if let link = network.selected {
-            let hardware = InterfaceHardware(link, journal: app.journal, stale: network.stale)
+            let hardware = InterfaceHardware(link, journal: app.journal, stale: network.stale || app.problem != nil || app.loading)
             VStack(alignment: .leading, spacing: 11) {
                 HStack {
                     Text(link.kind + " · " + link.id).font(.title2.bold())
@@ -157,7 +157,7 @@ private struct ActivityView: View {
         if let track = recorder.track {
             ReplayView(recorder: recorder, track: track, sample: network.sample)
         } else if let link = network.selected {
-            let hardware = InterfaceHardware(link, journal: app.journal, stale: network.stale)
+            let hardware = InterfaceHardware(link, journal: app.journal, stale: network.stale || app.problem != nil || app.loading)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Button {
@@ -170,7 +170,7 @@ private struct ActivityView: View {
                         .foregroundColor(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
                 Divider()
-                TrafficMonitor(link: link, usb: hardware.usb, sample: network.sample, stale: network.stale)
+                TrafficMonitor(link: link, usb: hardware.usb, sample: network.sample, stale: network.stale, visible: app.showingWindow)
                     .id([link.anchor, link.kind, link.status, link.media, String(network.sample)])
             }
         }
@@ -182,6 +182,7 @@ private struct TrafficMonitor: View {
     let usb: String?
     let sample: Bool
     let stale: Bool
+    let visible: Bool
     @State private var history = TrafficHistory()
     @State private var unavailable = false
     @State private var foreground = NSApp?.isActive ?? false
@@ -189,7 +190,7 @@ private struct TrafficMonitor: View {
     @State private var retry = 0
     @State private var range = TrafficRange.minute
 
-    private var active: Bool { !sample && !stale && foreground && !paused && link.status != "Inactive" }
+    private var active: Bool { !sample && !stale && visible && foreground && !paused && link.status != "Inactive" }
     private var series: TrafficHistory {
         if sample { return link.media == "100 Mb/s" ? TelemetrySample.reduced : TelemetrySample.standard }
         return history

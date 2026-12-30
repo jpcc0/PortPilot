@@ -77,7 +77,10 @@ final class NetworkReview: ObservableObject {
     private var storage: BaselineStorage = .temporary
     private var noticeRequest: UUID?
     private var paused = false
-    private var timer: Timer?
+    private var lastExpiryCheck: Date?
+    var servicesFresh: Bool {
+        comparable && servicesDate.map { (0...900).contains(clock.timeIntervalSince($0)) } == true
+    }
     private var session = UUID()
     private var generation = UUID()
     private var active = false
@@ -85,7 +88,6 @@ final class NetworkReview: ObservableObject {
     private var loadedURL: URL?
 
     deinit {
-        timer?.invalidate()
         watch.stop()
         browser.stop()
     }
@@ -101,7 +103,7 @@ final class NetworkReview: ObservableObject {
     var current: NetworkSnapshot? {
         guard active, !paused, let link = selected, !stale else { return nil }
         let map = inventory.flatMap { !$0.isOld(at: clock) && $0.matches(link) ? $0 : nil }
-        let freshAds = comparable && servicesDate.map { (0...900).contains(clock.timeIntervalSince($0)) } == true
+        let freshAds = servicesFresh
         let dates = [observed, map?.date, neighbor == nil ? nil : noticeDate, freshAds ? servicesDate : nil]
         guard let date = dates.compactMap({ $0 }).max() else { return nil }
         return NetworkSnapshot(name: link.id, date: date, link: link, neighbor: neighbor?.summary,
@@ -165,8 +167,7 @@ final class NetworkReview: ObservableObject {
         pausedSample = nil
         refreshAgain = false
         session = UUID()
-        timer?.invalidate()
-        timer = nil
+        lastExpiryCheck = nil
         afterRefresh = nil
         active = false
         paused = false
@@ -205,19 +206,37 @@ final class NetworkReview: ObservableObject {
         stale = true
         endSession()
         watch.stop()
-        timer?.invalidate()
-        timer = nil
     }
     func resume() {
         guard active, !sample else { return }
         paused = false
         if !watch.active { watch.start { [weak self] in self?.refresh() } }
-        if timer == nil {
-            timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
-                if (NSApp?.isActive == true && NSApp?.mainWindow?.isVisible == true) || self?.watch.active == false { self?.refresh() }
-            }
-        }
         refresh()
+    }
+
+    // Keep last-known local values for inspection. Never use them as live
+    // observations or carry controller evidence across a gap.
+    func missedReading() {
+        guard active, !paused else { return }
+        if !stale { endSession() }
+        stale = true
+        issue = "Local network check missed. The next check will retry automatically."
+        if sample { issue = "Simulated interruption. The last reading is no longer current." }
+    }
+
+    func expire(at now: Date, cadence: RefreshCadence, since first: Date?, reports: [Date]) {
+        guard active, !sample, !paused else { return }
+        if !stale, cadence.expired(observed ?? first, now: now) { missedReading() }
+        // Let open views retire optional evidence even between local checks.
+        let previous = lastExpiryCheck
+        lastExpiryCheck = now
+        if let previous = previous ?? first {
+            let dates = reports + [inventory?.date, noticeDate, servicesDate].compactMap { $0 }
+            let crossed = dates.contains {
+                previous.timeIntervalSince($0) <= 900 && now.timeIntervalSince($0) > 900
+            }
+            if crossed { objectWillChange.send(); publish() }
+        }
     }
     func followDefault() {
         preferredRoute = true
@@ -239,6 +258,7 @@ final class NetworkReview: ObservableObject {
         guard active, !sample, !paused else { return }
         if busy { refreshAgain = true; return }
         let token = session
+        let began = Date()
         busy = true
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let snapshot = try? LocalLinks.snapshot()
@@ -254,17 +274,15 @@ final class NetworkReview: ObservableObject {
                         self.refresh()
                     }
                 }
-                guard let list = snapshot else {
-                    if !self.stale { self.endSession() }
-                    self.stale = true
-                    self.issue = "Could not refresh. The previous values may be stale."
+                guard let list = snapshot, (0...10).contains(Date().timeIntervalSince(began)) else {
+                    self.missedReading()
                     return
                 }
+                if self.stale { self.issue = nil }
                 self.stale = false
-                if self.issue?.hasPrefix("Could not refresh") == true { self.issue = nil }
                 let old = self.selected
                 self.rows = list
-                self.observed = Date()
+                self.observed = began
                 if let desired = self.desired, list.contains(where: { $0.id == desired }) {
                     self.select(desired, explicit: false)
                 } else if self.selected == nil || self.preferredRoute {
@@ -284,6 +302,7 @@ final class NetworkReview: ObservableObject {
     func simulate(_ choice: Scenario, initial: Bool = false) {
         guard active, sample else { return }
         pausedSample = nil
+        if stale { stale = false; issue = nil }
         if !initial { sampleSecond = max(30, sampleSecond + 5) }
         scenario = choice
         changed = choice != .normal

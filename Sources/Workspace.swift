@@ -161,6 +161,9 @@ struct ScenarioMenu: View {
                 }
             }
             Section("Network") {
+                if app.network.room == .lab {
+                    Button("Miss a network check") { app.go(.connection); app.simulateRefresh(1) }
+                }
                 ForEach(Scenario.allCases, id: \.self) { choice in
                     Button(choice.rawValue) { app.network.reopenSample(); app.network.simulate(choice) }
                 }

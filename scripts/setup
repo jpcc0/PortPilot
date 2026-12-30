@@ -2,8 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if [[ $# -gt 1 || (${1:-} != "" && ${1:-} != --install && ${1:-} != --upgrade) ]]; then
-    echo 'Usage: ./scripts/setup [--install | --upgrade]' >&2
+login=0
+if [[ $# == 2 && $1 == --install && $2 == --login ]]; then
+    login=1
+elif [[ $# -gt 1 || (${1:-} != "" && ${1:-} != --install && ${1:-} != --upgrade) ]]; then
+    echo 'Usage: ./scripts/setup [--install [--login] | --upgrade]' >&2
     exit 2
 fi
 if [[ "${1:-}" == --upgrade ]]; then
@@ -17,8 +20,13 @@ if [[ "${1:-}" == --upgrade ]]; then
     exit
 fi
 
-./scripts/build
-app="$PWD/.build/PortPilot.app"
+if [[ ${1:-} == --install ]]; then
+    ./scripts/build release
+    app="$PWD/.build/release/PortPilot.app"
+else
+    ./scripts/build
+    app="$PWD/.build/PortPilot.app"
+fi
 
 if [[ "${1:-}" == --install ]]; then
     destination="${HOME:?Missing home directory}/Applications"
@@ -39,6 +47,13 @@ if [[ "${1:-}" == --install ]]; then
     trap - EXIT
     app="$installed"
     echo "Installed PortPilot in your Applications folder."
+    if [[ $login == 1 ]]; then
+        if [[ ${PORTPILOT_VERIFY_LAUNCH:-} == 1 ]]; then
+            echo "Verification only. Login Items left unchanged."
+        else
+            "$app/Contents/MacOS/PortPilot" --enable-login || echo "Check PortPilot Settings → Open PortPilot at login." >&2
+        fi
+    fi
 fi
 
 if [[ "${PORTPILOT_VERIFY_LAUNCH:-}" == 1 ]]; then

@@ -6,6 +6,7 @@ import SystemConfiguration
 final class NetworkWatch {
     private var store: SCDynamicStore?
     private var pending: DispatchWorkItem?
+    private var burstStart: DispatchTime?
     private var update: (() -> Void)?
     var active: Bool { store != nil }
 
@@ -50,17 +51,22 @@ final class NetworkWatch {
     func schedule() {
         guard let source = store else { return }
         pending?.cancel()
+        let now = DispatchTime.now()
+        let start = burstStart ?? now
+        burstStart = start
         let work = DispatchWorkItem { [weak self] in
             guard let self = self, self.store === source else { return }
             self.pending = nil
+            self.burstStart = nil
             self.update?()
         }
         pending = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(800), execute: work)
+        DispatchQueue.main.asyncAfter(deadline: min(start + .seconds(2), now + .milliseconds(800)), execute: work)
     }
     func stop() {
         pending?.cancel()
         pending = nil
+        burstStart = nil
         update = nil
         let previous = store
         store = nil

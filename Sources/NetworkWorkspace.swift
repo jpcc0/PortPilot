@@ -178,7 +178,10 @@ struct NetworkWorkspace: View {
             Text("Printers and file shares advertised on active local interfaces. A service can appear more than once or share a device with other services. These results do not establish physical connections.")
                 .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             Text(state.adText).font(.callout.weight(.medium))
-            ForEach(state.ads) { ad in
+            if state.servicesDate != nil && !state.servicesFresh {
+                Text("Advertisements expired. Restart browsing to check again.").foregroundColor(amber)
+            }
+            ForEach(state.servicesFresh ? state.ads : []) { ad in
                 Divider()
                 HStack(spacing: 10) {
                     Image(systemName: ad.kind == "Printer" ? "printer" : "externaldrive.connected.to.line.below")
@@ -248,7 +251,7 @@ struct NetworkWorkspace: View {
                         .buttonStyle(.borderedProminent)
                 }
             } else {
-                Button { state.refresh() } label: { Image(systemName: "arrow.clockwise") }
+                Button { app.refresh() } label: { Image(systemName: "arrow.clockwise") }
                     .help("Refresh Mac settings").accessibilityLabel("Refresh Mac settings").keyboardShortcut("r").disabled(state.busy)
                 if let time = state.observed {
                     Text((state.stale ? "Last known · " : "Mac updated · ") + time.formatted(date: .omitted, time: .standard))

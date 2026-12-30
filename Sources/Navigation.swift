@@ -40,7 +40,8 @@ struct NavigationRail: View {
                 }
             }
             Divider()
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
+                MonitoringControl(app: app, net: net)
                 Button { app.go(.places) } label: {
                     Label(app.environmentName, systemImage: "location").fontWeight(.medium).lineLimit(1)
                 }.buttonStyle(.plain)

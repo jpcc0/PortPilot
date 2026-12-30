@@ -45,42 +45,87 @@ struct EditView: View {
 
 struct SettingsView: View {
     @ObservedObject var app: Pilot
-    @State private var login = false
-    @State private var error: String?
+    @State private var login = LoginItem.State.sample
+    @State private var registrationFailed = false
+    @State private var copyResult: String?
+
+    private var readOnly: Bool { app.demo || app.transient }
+    private var status: LoginItem.State { readOnly ? .sample : login }
+
     var body: some View {
         Form {
-            Section("General") {
-                Toggle("Open PortPilot at login", isOn: Binding(get: { login }, set: setLogin))
-                if !app.demo && SMAppService.mainApp.status == .requiresApproval {
-                    Button("Open Login Items Settings") { SMAppService.openSystemSettingsLoginItems() }
+            Section("Startup and monitoring") {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text("Open PortPilot at login")
+                        Spacer()
+                        if !readOnly {
+                            Button("Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+                                .help("Open Login Items in System Settings")
+                        }
+                        Toggle("Open PortPilot at login", isOn: Binding(
+                            get: { status == .enabled || status == .sample }, set: setLogin
+                        )).labelsHidden().toggleStyle(.switch)
+                            .disabled(status != .disabled && status != .enabled)
+                    }
+                    Text(registrationFailed && !readOnly ? LoginItem.State.failed.message : status.message)
+                        .font(.callout).foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    if status == .needsInstall {
+                        Button(copyResult ?? "Copy install command") {
+                            let pasteboard = NSPasteboard.general
+                            pasteboard.clearContents()
+                            copyResult = pasteboard.setString(LoginItem.installCommand, forType: .string)
+                                ? "Command copied" : "Copy failed. Try again"
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { copyResult = nil }
+                        }.buttonStyle(.link)
+                    }
+                    if status == .needsApproval {
+                        Button("Remove login request") { setLogin(false) }.buttonStyle(.link)
+                    }
                 }
-                Toggle("Show review count in menu bar", isOn: $app.showCount).onChange(of: app.showCount) { _ in app.settings() }
-                Toggle("Include internal accessories", isOn: $app.showInternal).onChange(of: app.showInternal) { _ in app.settings() }
+                MonitoringPreferences(app: app).disabled(readOnly)
             }
-            .disabled(app.demo)
-            Section("Review") {
-                Toggle("Notify me about changes", isOn: Binding(get: { app.notify }, set: app.requestNotifications))
-                Text(app.demo ? "Settings are read-only in the sample. Switch to this Mac to change them." : "Mute a device in its actions menu or set maintenance in Security.").font(.callout).foregroundColor(.secondary)
-                if let warning = app.warning { Text(warning).foregroundColor(amber) }
-            }
-            .disabled(app.demo)
+            Section("Menu bar and review") {
+                Toggle("Show review count in menu bar", isOn: preference(\.showCount, sample: true))
+                Toggle("Include internal accessories", isOn: preference(\.showInternal, sample: false))
+                Toggle("Notify me about changes", isOn: Binding(
+                    get: { !readOnly && app.notify }, set: app.requestNotifications
+                ))
+                if !readOnly, let warning = app.warning { Text(warning).foregroundColor(amber) }
+            }.disabled(readOnly)
             Section("Local history") {
-                Picker("Keep observations", selection: $app.retention) {
+                Picker("Keep observations", selection: preference(\.retention, sample: 90)) {
                     Text("7 days").tag(7); Text("30 days").tag(30); Text("90 days").tag(90); Text("Until deleted").tag(0)
-                }.disabled(app.demo).onChange(of: app.retention) { _ in app.settings() }
-                Text("Local history includes names, network addresses and reports used in Topology. Files are plain text on this Mac. Saved versions stay until deleted.").font(.callout).foregroundColor(.secondary)
-                Button(app.demo ? "Delete sample history…" : "Delete history…") { app.closeNetwork(); app.showWindow?(); app.present(.clear) }
+                }.disabled(readOnly)
+                Text("Names, addresses and reports stay in plain text on this Mac. Saved versions remain until you delete them.")
+                    .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button("Delete history…", role: .destructive) {
+                    app.closeNetwork(); app.showWindow?(); app.present(.clear)
+                }.disabled(readOnly)
             }
-            if let error = error { Text(error).foregroundColor(amber) }
-        }.formStyle(.grouped).frame(width: 490, height: 548)
-            .onAppear { if !app.demo { login = SMAppService.mainApp.status == .enabled } }
+        }.formStyle(.grouped).frame(width: 530, height: 604)
+            .onAppear(perform: readLogin)
+            .onChange(of: app.demo) { _ in readLogin() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in readLogin() }
     }
-    func setLogin(_ enabled: Bool) {
-        do {
-            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            error = nil
-        } catch { self.error = "Login registration failed. Try moving the app to Applications. " + error.localizedDescription }
-        login = SMAppService.mainApp.status == .enabled
+
+    private func preference<T>(_ key: ReferenceWritableKeyPath<Pilot, T>, sample: T) -> Binding<T> {
+        Binding(get: { readOnly ? sample : app[keyPath: key] }, set: { value in
+            guard !readOnly else { return }
+            app[keyPath: key] = value
+            app.settings()
+        })
+    }
+    private func readLogin() {
+        login = readOnly ? .sample : LoginItem.read()
+        registrationFailed = false
+    }
+    private func setLogin(_ enabled: Bool) {
+        guard !readOnly else { return }
+        let result = LoginItem.set(enabled)
+        registrationFailed = result == .failed
+        login = registrationFailed ? LoginItem.read() : result
     }
 }
 
@@ -121,6 +166,18 @@ struct QuickView: View {
                     }
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
+            HStack {
+                Label(app.monitoringTitle, systemImage: net.stale || app.problem != nil ? "clock.badge.exclamationmark" : "clock.arrow.2.circlepath")
+                    .foregroundColor(net.stale || app.problem != nil ? amber : .secondary)
+                if !app.demo {
+                    Text(app.localTime).monospacedDigit().foregroundColor(.secondary).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button("Refresh now") { app.refresh() }.buttonStyle(.link).disabled(net.busy)
+                } else {
+                    Spacer()
+                    Button("Use this Mac") { app.live() }.buttonStyle(.link)
+                }
+            }.font(.callout)
             if replay.track != nil {
                 if !app.demo { Toggle("Menu bar rates", isOn: $replay.showRates) }
                 Button("Stop and clear replay") { replay.reset() }
@@ -129,8 +186,8 @@ struct QuickView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 7) {
                     if let problem = app.problem { Text(problem).foregroundColor(amber) }
-                    if app.journal.live.isEmpty { Text(app.loading ? "Reading connections…" : "No external devices") }
-                    ForEach(app.journal.live.filter { $0.parent == nil }) { r in
+                    else if app.currentHardware.isEmpty { Text(app.loading ? "Reading connections…" : "No external devices") }
+                    ForEach(app.currentHardware.filter { $0.parent == nil }) { r in
                         group(r, depth: 0)
                     }
                     Divider().padding(.vertical, 5)
@@ -165,7 +222,7 @@ struct QuickView: View {
                 Button("Settings…") { app.openSettings?() }
                 Button("Quit") { NSApp.terminate(nil) }
             }
-        }.padding(16).frame(width: 350, height: 510).background(surface)
+        }.padding(16).frame(width: 360, height: 555).background(surface)
     }
     var recent: [Event] {
         Array(app.journal.events.reversed().filter { [.interfaces_changed, .link, .disconnected, .connected].contains($0.action) }.prefix(3))

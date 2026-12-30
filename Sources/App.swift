@@ -6,6 +6,14 @@ import UserNotifications
 @main
 struct PortPilot {
     static func main() {
+        let args = CommandLine.arguments
+        if args.contains("--login-status") || args.contains("--enable-login") {
+            guard args.count == 2 else { exit(2) }
+            let status = args[1] == "--enable-login" ? LoginItem.set(true) : LoginItem.read()
+            print(status.message)
+            if args[1] == "--enable-login" && status != .enabled { exit(status == .needsApproval ? 3 : 1) }
+            return
+        }
         if CommandLine.arguments.contains("--smoke") {
             let snapshot = DeskDemo.completed()
             guard let root = snapshot.live.first, snapshot.live.count == 4,
@@ -32,11 +40,21 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
     var settings: NSWindow?
     var observers: [NSObjectProtocol] = []
     var capture = false
+    var focusObserver: NSObjectProtocol?
     func applicationDidFinishLaunching(_ note: Notification) {
         let args = CommandLine.arguments
         capture = args.contains("--capture")
         let measure = args.contains("--idle-check")
         let launchCheck = args.contains("--verify-launch")
+        let login = LoginItem.isLoginLaunch(NSAppleEventManager.shared().currentAppleEvent)
+        // A second launch (including leaving a separately launched sample)
+        // hands focus back to the sole writer. The notification carries no data.
+        let focusName = Notification.Name("com.jpcc0.PortPilot.showLiveWindow")
+        model.openExisting = { [weak self] in
+            DistributedNotificationCenter.default().postNotificationName(focusName, object: nil, userInfo: nil, deliverImmediately: true)
+            guard let self, !self.model.demo else { return }
+            NSApp.terminate(nil)
+        }
         model.showWindow = { [weak self] in self?.open() }
         model.openSettings = { [weak self] in self?.preferences() }
         model.statusUpdate = { [weak self] in self?.updateStatus() }
@@ -53,8 +71,22 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
         } else { window.center() }
         if !capture {
             observers.append(NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+                self?.model.showingWindow = false
                 self?.model.network.setBrowsing(false)
             })
+            for name in [NSApplication.didBecomeActiveNotification, NSWindow.didDeminiaturizeNotification,
+                         NSApplication.didUnhideNotification, NSWindow.didBecomeKeyNotification] {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    guard let self, self.window.isVisible, !self.window.isMiniaturized else { return }
+                    self.model.showingWindow = true
+                    self.model.refreshOnReturn()
+                })
+            }
+            for name in [NSWindow.didMiniaturizeNotification, NSApplication.didHideNotification] {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    self?.model.showingWindow = false
+                })
+            }
             status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             status?.button?.image = portGlyph()
             status?.button?.imagePosition = .imageLeading
@@ -69,15 +101,21 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
                 self?.model.gap("Mac went to sleep")
             })
             observers.append(center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                self?.model.refresh()
+                self?.model.wake()
             })
             UNUserNotificationCenter.current().delegate = self
+        }
+        if !capture && !measure && !launchCheck {
+            focusObserver = DistributedNotificationCenter.default().addObserver(forName: focusName, object: nil, queue: .main) { [weak self] _ in
+                guard let self, self.model.ownsHistory else { return }
+                self.open()
+            }
         }
         model.start(demonstration: capture || args.contains("--demo"), temporary: capture || measure || launchCheck)
         if args.contains("--network") && !capture {
             if model.demo { model.tryLab() } else { model.openNetwork() }
         }
-        open()
+        if !login || capture || launchCheck || measure || model.demo { open() }
         if capture {
             Task { @MainActor in
                 do {
@@ -107,6 +145,7 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
         }
     }
     func applicationWillTerminate(_ note: Notification) {
+        if let focusObserver { DistributedNotificationCenter.default().removeObserver(focusObserver) }
         model.stop()
         for observer in observers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
@@ -135,10 +174,15 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
     }
     @objc func togglePopover() {
         if popover.isShown { popover.performClose(nil) }
-        else if let button = status?.button { popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY) }
+        else if let button = status?.button {
+            model.refreshOnReturn()
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
     }
     @objc func open() {
         popover.performClose(nil)
+        model.showingWindow = true
+        model.refreshOnReturn()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
