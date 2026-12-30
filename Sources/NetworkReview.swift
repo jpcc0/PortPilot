@@ -219,6 +219,10 @@ final class NetworkReview: ObservableObject {
         }
         refresh()
     }
+    func followDefault() {
+        preferredRoute = true
+        if let route = rows.first(where: { $0.primary }) { select(route.id, explicit: false) }
+    }
     func select(_ name: String, explicit: Bool = true) {
         if explicit { preferredRoute = false }
         if selection != name {

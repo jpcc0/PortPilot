@@ -98,6 +98,7 @@ struct QuickView: View {
                 if app.demo { Text("Simulated data").font(.callout).foregroundColor(.blue) }
             }
             Button {
+                net.followDefault()
                 app.savedView = false
                 app.portFocus = "mac"
                 app.go(.connection)

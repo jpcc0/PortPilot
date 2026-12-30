@@ -61,8 +61,43 @@ extension Pilot {
         return value.changes(from: old)
     }
 
-    // Refresh only local OS metadata. A controller observation must be supplied
-    // anew by its owner. A previously loaded report cannot verify a repair.
+    // An explicit local refresh may be paired with an independently re-read
+    // report. That report must be later than the finding it actually resolved.
+    func checked(_ state: NetworkSnapshot, against base: NetworkSnapshot, began: Date) -> CheckOutcome {
+        guard state.link.id == base.link.id, state.environmentID == base.environmentID,
+              let observed = state.linkDate, observed >= began else { return .unverified }
+        let relevant = book.events.filter { $0.referenceID == base.id && $0.sessionID == state.sessionID && $0.outcome == nil }
+        func supplied(_ time: Date?, _ type: String) -> Bool {
+            guard let time else { return false }
+            if time >= began { return true }
+            return relevant.contains { event in
+                guard let id = event.restoredID, let restored = event.sourceDate, restored <= time,
+                      let original = book.events.last(where: { $0.id == id }),
+                      restored > (original.sourceDate ?? original.date) else { return false }
+                switch type {
+                case "LLDP": return event.field == "LLDP neighbor"
+                case "Bonjour": return original.evidence.hasPrefix("Bonjour")
+                default: return event.sourceScope != nil && event.sourceScope == state.infrastructure?.scope
+                }
+            }
+        }
+        let changed = state.changes(from: base)
+        for change in changed {
+            switch change.origin(state) {
+            case "macOS": return .changed
+            case "LLDP": if supplied(state.neighborDate, "LLDP") { return .changed }
+            case "Bonjour": if supplied(state.servicesDate, "Bonjour") { return .changed }
+            default: if supplied(state.infrastructure?.date, "Controller") { return .changed }
+            }
+        }
+        guard changed.isEmpty, state.unavailable(from: base).isEmpty,
+              base.infrastructure == nil || supplied(state.infrastructure?.date, "Controller"),
+              base.neighbor == nil || supplied(state.neighborDate, "LLDP"),
+              base.services == nil || supplied(state.servicesDate, "Bonjour") else { return .unverified }
+        return relevant.last?.restoredID != nil ? .recovered : .matching
+    }
+
+    // Refresh only local OS metadata. Provider reads always require a user action.
     func checkAgain() {
         guard !network.busy else { return }
         savedView = false
@@ -72,17 +107,8 @@ extension Pilot {
         let verify = { [weak self] in
             guard let self, expected?.id == self.network.baseline?.id else { return }
             var outcome = CheckOutcome.unverified
-            if let base = expected, let state = self.network.current, state.link.id == base.link.id,
-               let observed = state.linkDate, observed >= began {
-                let missing = state.unavailable(from: base)
-                let supplied = base.infrastructure == nil || (state.infrastructure?.date ?? .distantPast) > began
-                let changes = state.changes(from: base)
-                if !changes.isEmpty && (supplied || changes.contains(where: { $0.key == nil || $0.origin(state) == "Bonjour" })) {
-                    outcome = .changed
-                } else if missing.isEmpty && supplied && (base.services == nil || (state.servicesDate ?? .distantPast) > began) && (base.neighbor == nil || (state.neighborDate ?? .distantPast) > began) {
-                    let last = self.book.events.last { $0.referenceID == base.id && $0.sessionID == state.sessionID && $0.outcome == nil }
-                    outcome = last?.restoredID != nil ? .recovered : .matching
-                }
+            if let state = self.network.current, let base = self.referenceFor(state) {
+                outcome = self.checked(state, against: base, began: began)
             }
             self.book.recordCheck(outcome.rawValue, at: self.bookTime, reference: expected?.id,
                                   interface: expected?.link.id ?? self.network.selection)
@@ -155,6 +181,7 @@ struct ConnectionRoom: View {
                         unavailable
                         attached
                     }
+                    if app.room == .changes { accessoryChanges }
                 }.padding(.horizontal, 26).padding(.vertical, 22).frame(maxWidth: .infinity, alignment: .leading)
             }
             Divider()
@@ -239,7 +266,7 @@ struct ConnectionRoom: View {
         if slowed, let media, let prior, let now, moved {
             Text("This Mac moved from port \(prior) to \(now). Its previous link speed was \(media.old).")
         } else if app.showingSaved {
-            Text("Reference saved " + app.stamp(app.activePlace?.date ?? snapshot.date)).foregroundColor(.secondary)
+            Text("Reference saved " + app.stamp(net.baselineID == nil ? app.activePlace?.date ?? snapshot.date : snapshot.date)).foregroundColor(.secondary)
         } else if let item = changes.first {
             Text("\(item.field) changed from \(item.old) to \(item.new).")
         } else if let match = app.book.suggestion(current: snapshot, hardware: app.journal.live), app.activePlace == nil {
@@ -248,6 +275,31 @@ struct ConnectionRoom: View {
                 app.highlightedProfile = match.id
                 app.go(.places)
             }.buttonStyle(.link)
+        }
+    }
+    var accessoryChanges: some View {
+        let rows = app.activePlace?.compare(nil, journal: app.journal).filter { $0.field != "Network" } ?? []
+        return VStack(alignment: .leading, spacing: 10) {
+            Divider()
+            HStack {
+                Text("Hardware in " + app.environmentName).font(.headline)
+                Spacer()
+                Button("Show devices") { app.go(.devices) }.buttonStyle(.link)
+            }
+            if app.problem != nil || app.loading {
+                Text("Waiting for a current hardware inventory.")
+            } else if app.activePlace == nil {
+                Text("Save a setup to track an arrangement. Device approvals are independent.")
+            } else if rows.isEmpty {
+                Text("No changes in the saved hardware arrangement.").foregroundColor(.secondary)
+            } else {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(row.field).fontWeight(.semibold)
+                        Difference(old: row.old, new: row.new)
+                    }
+                }
+            }
         }
     }
     var attached: some View {

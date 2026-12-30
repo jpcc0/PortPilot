@@ -25,7 +25,7 @@ struct NetworkWorkspace: View {
             }
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    if let _ = state.selected {
+                    if state.selected != nil || (state.page == .traffic && app.replay.track != nil) {
                         if state.page == .map {
                             if !state.sample && !state.stale && state.inventory == nil && state.neighbor == nil {
                                 sourceGuide
@@ -101,6 +101,7 @@ struct NetworkWorkspace: View {
     private var toolbar: some View {
         HStack(spacing: 12) {
             Menu {
+                Button("Follow default route") { state.followDefault() }
                 Section("Interfaces") {
                     ForEach(state.rows) { row in
                         Button(row.id + " · " + row.kind + (row.primary ? " · Default" : "")) { state.select(row.id) }

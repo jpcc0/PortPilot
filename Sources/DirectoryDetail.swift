@@ -211,14 +211,16 @@ struct DirectoryDetail: View {
                 }
             }
             if !entry.ambiguous {
+                Text("Readiness").foregroundColor(.secondary)
                 Picker("Readiness", selection: Binding<Int>(
                     get: { rule.map { $0.optional ? 1 : 2 } ?? 0 },
                     set: { choice in update { $0.track(entry, optional: choice == 0 ? nil : choice == 1) } }
                 )) {
-                    Text("Do not check").tag(0)
+                    Text("Off").tag(0)
                     Text("Optional").tag(1)
                     Text("Required").tag(2)
-                }
+                }.labelsHidden().pickerStyle(.segmented).tint(.blue)
+                    .accessibilityLabel("Readiness check for " + entry.name)
             }
         }
     }

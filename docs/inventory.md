@@ -21,7 +21,7 @@ In [Sources](providers.md), read an authorized inventory. Review the preview and
 
 Use **Link record…** to select a current record from another source. Check the two records independently before choosing **Confirm link**. PortPilot keeps separate labels, observations and approvals. It does not infer a relationship from matching addresses or names. A record can have one direct link per other source. **Unlink** removes only the association. Unscoped and ambiguous records cannot be linked.
 
-Use **Edit…** under Local notes to add an alias, room, owner or short note. Use **Approve…** to mark a local preference for this record. This does not approve a hardware version, certify identity or alter a saved setup. **Readiness** adds a required or optional device check for the active environment. Choose **Do not check** to remove that condition. A missing comparable report leaves the condition unverified.
+Use **Edit…** under Local notes to add an alias, room, owner or short note. Use **Approve…** to mark a local preference for this record. This does not approve a hardware version, certify identity or alter a saved setup. **Readiness** adds a required or optional device check for the active environment. Choose **Off** to remove that condition. A missing comparable report leaves the condition unverified.
 
 ## Read history carefully
 

@@ -56,6 +56,15 @@ func testLab() throws {
     let approved = pilot.activePlace!
     let first = try JSONEncoder().encode(approved)
     let initial = PortFace(pilot.connection!)!
+    var cached = pilot.connection!
+    let refresh = cached.date.addingTimeInterval(30)
+    cached.linkDate = refresh
+    precondition(pilot.checked(cached, against: approved.network!, began: refresh) == .unverified)
+    var older = cached.infrastructure!
+    older.observed = "2026-01-15T12:00:10Z"
+    precondition(network.onMap?(older) == false)
+    let latest = pilot.book.context?.currentReadings.first { $0.scope == older.scope }
+    precondition(latest?.date == cached.infrastructure?.date, "Late pages cannot replace newer observations")
     precondition(initial.mac == "07" && initial.jacks.count == 16 && initial.jacks.filter(\.up).count == 8)
     network.simulate(.slowMove)
     precondition(pilot.readiness[2].result == .changed)
@@ -71,6 +80,11 @@ func testLab() throws {
     network.simulate(.normal)
     pilot.checkAgain()
     precondition(pilot.checkStatus == .recovered)
+    var manualCheck = pilot.connection!
+    let later = manualCheck.date.addingTimeInterval(1)
+    manualCheck.linkDate = later
+    manualCheck.servicesDate = later
+    precondition(pilot.checked(manualCheck, against: approved.network!, began: later) == .recovered)
     let preserved = try JSONDecoder().decode(SavedPlace.self, from: first)
     precondition(pilot.activePlace?.id == preserved.id && pilot.activePlace?.network?.infrastructure == preserved.network?.infrastructure)
     var dense = pilot.connection!
