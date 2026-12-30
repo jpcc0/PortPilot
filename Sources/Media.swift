@@ -8,8 +8,7 @@ enum Media {
     static func settle() {
         RunLoop.main.run(until: Date().addingTimeInterval(0.32))
     }
-    static func image(_ window: NSWindow, contentOnly: Bool = false) throws -> CGImage {
-        settle()
+    static func bitmap(_ window: NSWindow, contentOnly: Bool) throws -> CGImage {
         guard let view = contentOnly ? window.contentView : window.contentView?.superview else { throw Failure.bitmap }
         view.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
@@ -42,12 +41,23 @@ enum Media {
             CGImageDestinationAddImage(out, scaled, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: delay]] as CFDictionary)
         }
         guard CGImageDestinationFinalize(out), let src = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(src) == frames.count else { throw Failure.verification }
-        print("GIF · \(frames.count) frames")
+        print("\(name).gif · \(frames.count) frames")
     }
     @MainActor static func run(_ delegate: PilotDelegate) async throws {
         NSTimeZone.default = TimeZone(secondsFromGMT: 0)!
         let app = delegate.model
-        let window = delegate.window!
+        let network = app.network
+        guard let window = delegate.window, delegate.capture, app.transient, app.demo, network.sample else {
+            throw Failure.verification
+        }
+        // Run-loop settling can process unrelated UI actions. Recheck the isolated
+        // sample after each wait and capture only this process's requested view.
+        func image(_ target: NSWindow, contentOnly: Bool = false) throws -> CGImage {
+            settle()
+            guard app.transient, app.demo, network.sample else { throw Failure.verification }
+            return try bitmap(target, contentOnly: contentOnly)
+        }
+        window.ignoresMouseEvents = true
         let light = NSAppearance(named: .aqua), dark = NSAppearance(named: .darkAqua)
         window.appearance = light
         print("Display scale \(window.backingScaleFactor)")
@@ -57,14 +67,13 @@ enum Media {
             frames.append((shot, delay))
             if let name = name { try write(shot, "docs/media/" + name) }
         }
-        guard app.demo, app.network.sample else { throw Failure.verification }
         func finish(_ name: String) throws {
             try gif(frames, name: name)
             frames.removeAll()
         }
-        let network = app.network
         let menu = NSWindow(contentViewController: NSHostingController(rootView: QuickView(app: app)))
         menu.isReleasedWhenClosed = false
+        menu.ignoresMouseEvents = true
         menu.setFrameOrigin(window.frame.origin)
         menu.appearance = light
         func menuFrame(_ seconds: Double) throws {
@@ -107,10 +116,11 @@ enum Media {
         try finish("hardware")
 
         app.tryLab(changed: false)
-        guard PortFace(network.current!)?.mac == "07" else { throw Failure.verification }
+        guard let initial = network.current, PortFace(initial)?.mac == "07" else { throw Failure.verification }
         try frame(1.9)
         network.simulate(.slowMove)
-        guard PortFace(network.current!)?.mac == "14", app.connectionChanges.count == 2 else { throw Failure.verification }
+        guard let changed = network.current, PortFace(changed)?.mac == "14",
+              app.connectionChanges.count == 2 else { throw Failure.verification }
         try frame(2.6, "connection")
         app.savedView = true
         try frame(1.6)
@@ -135,7 +145,8 @@ enum Media {
         try await Task.sleep(nanoseconds: 650_000_000)
         try write(image(window), "docs/media/inventory")
         app.openPage(.traffic)
-        app.replay.start(app, link: network.selected!)
+        guard let link = network.selected else { throw Failure.verification }
+        app.replay.start(app, link: link)
         try write(image(window), "docs/media/replay")
         app.replay.reset()
         guard let office = app.environments.first(where: { $0.groupID == app.officeID }) else { throw Failure.verification }
@@ -143,6 +154,18 @@ enum Media {
         app.go(.connection)
         guard app.connection?.infrastructure == nil else { throw Failure.verification }
         try write(image(window), ".build/check-office")
+        // Use the same sample transitions and Connection view as the interactive
+        // lab. A missed read must appear between the working and changed link.
+        app.tryLab(changed: false)
+        for (step, seconds) in [2.1, 2.8, 2.7, 2.4, 2.6].enumerated() {
+            app.simulateRefresh(step)
+            let expectedLink: String? = step == 1 ? nil : (step == 2 || step == 3 ? "100 Mb/s" : "1 Gb/s")
+            guard network.stale == (step == 1), network.current?.link.media == expectedLink,
+                  step != 3 || app.checkStatus == .changed else { throw Failure.verification }
+            try frame(seconds)
+        }
+        try finish("fresh")
+
         app.tryLab()
         window.appearance = dark
         window.setContentSize(NSSize(width: 835, height: 572))
@@ -238,6 +261,7 @@ enum Media {
         app.sample()
         try menuFrame(1.8)
         app.advance()
+        app.savePlace("Home desk", label: "Desk dock", note: "")
         try menuFrame(2)
         app.advance()
         try menuFrame(2)
@@ -271,8 +295,15 @@ enum Media {
         window.appearance = light
         window.setContentSize(NSSize(width: 1140, height: 735))
         delegate.preferences()
-        try write(image(delegate.settings!), ".build/settings")
-        delegate.settings?.close()
+        guard let settings = delegate.settings else { throw Failure.verification }
+        settings.ignoresMouseEvents = true
+        settings.appearance = light
+        let preferences = try image(settings)
+        try write(preferences, "docs/media/settings")
+        try write(preferences, ".build/settings")
+        settings.appearance = dark
+        try write(image(settings), ".build/check-settings-dark")
+        settings.close()
         window.makeKeyAndOrderFront(nil)
         window.appearance = dark
         window.setContentSize(NSSize(width: 860, height: 600))
@@ -298,7 +329,7 @@ enum Media {
             let reading = SourceReading(environmentID: context.environmentID, sessionID: context.sessionID,
                                         date: network.clock, map: dense)
             network.display(reading, station: "access")
-            guard PortFace(network.current!)?.jacks.count == 48 else { throw Failure.verification }
+            guard let current = network.current, PortFace(current)?.jacks.count == 48 else { throw Failure.verification }
             window.appearance = NSAppearance(named: .accessibilityHighContrastDarkAqua)
             window.setContentSize(NSSize(width: 1100, height: 880))
             window.contentView = NSHostingView(rootView: PilotWindow(app: app).tint(.blue)

@@ -1,11 +1,34 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ $# -gt 1 || (${1:-} != "" && ${1:-} != --check) ]]; then
+    echo 'Usage: ./scripts/media [--check]' >&2
+    exit 2
+fi
+
+project="$PWD"
+mkdir -p .build/cache .build/tmp
+export TMPDIR="$project/.build/tmp"
+if [[ ${1:-} == --check ]]; then
+    exec xcrun swift -module-cache-path "$project/.build/cache" scripts/VerifyMedia.swift
+fi
 ./scripts/build
-mkdir -p docs/media
+
+# Generate into an empty tree. A failed capture must never leave an old screenshot
+# in place to pass as a new one or partially overwrite the public guide.
 stage=$(mktemp -d .build/media.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
-iconutil -c iconset .build/PortPilot.icns -o "$stage/icon.iconset"
-cp "$stage/icon.iconset/icon_256x256@2x.png" docs/media/portpilot-icon.png
-.build/PortPilot.app/Contents/MacOS/PortPilot --capture
-TMPDIR="$PWD/.build/tmp" xcrun swift -module-cache-path "$PWD/.build/cache" scripts/VerifyMedia.swift
+(
+    cd "$stage"
+    mkdir -p docs/media .build
+    iconutil -c iconset "$project/.build/PortPilot.icns" -o icon.iconset
+    cp icon.iconset/icon_256x256@2x.png docs/media/portpilot-icon.png
+    "$project/.build/PortPilot.app/Contents/MacOS/PortPilot" --capture -AppleLanguages '(en)' -AppleLocale en_US
+    xcrun swift -module-cache-path "$project/.build/cache" "$project/scripts/VerifyMedia.swift" --prepare
+)
+
+mkdir -p docs/media .build/media-review
+mv "$stage"/docs/media/* docs/media/
+mv "$stage"/.build/*.png .build/
+mv "$stage"/.build/media-review/*.png .build/media-review/
+printf 'Review the public captures in docs/media and the decoded GIF frames in .build/media-review.\n'

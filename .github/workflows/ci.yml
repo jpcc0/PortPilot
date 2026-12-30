@@ -18,5 +18,6 @@ jobs:
           persist-credentials: false
       - run: ./scripts/test
       - run: ./scripts/upgrade-test
+      - run: ./scripts/media --check
       - run: ./scripts/build release
       - run: .build/release/PortPilot.app/Contents/MacOS/PortPilot --smoke
