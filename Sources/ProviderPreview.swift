@@ -103,7 +103,7 @@ struct ProviderPreview: View {
                 }
                 Text(link.addresses.isEmpty ? "Choose a link with an address to open a map." :
                      (applied == confirm ? "This map is already open. Show selects a device without reading the controller again." :
-                      "Opening or showing a result saves this source in local history. A partial inventory cannot confirm a removal."))
+                      "Open in Topology or Show adds this report to Inventory and local history. Partial reports cannot confirm removal."))
                     .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 Label("Simulated inventory", systemImage: "play.rectangle").font(.headline)

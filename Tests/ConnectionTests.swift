@@ -45,15 +45,20 @@ func testConnection() throws {
 }
 
 func testLab() throws {
+    LiveAccess.allow(false)
+    defer { LiveAccess.allow(true) }
     let pilot = Pilot()
     pilot.start(demonstration: true)
     let network = pilot.network
     pilot.tryLab(changed: false)
+    precondition(pilot.readiness.map(\.result) == [.passed, .passed, .passed, .passed])
+    precondition(pilot.book.context?.associations.count == 4)
     let approved = pilot.activePlace!
     let first = try JSONEncoder().encode(approved)
     let initial = PortFace(pilot.connection!)!
     precondition(initial.mac == "07" && initial.jacks.count == 16 && initial.jacks.filter(\.up).count == 8)
     network.simulate(.slowMove)
+    precondition(pilot.readiness[2].result == .changed)
     precondition(pilot.connectionChanges.map(\.field).sorted() == ["Ethernet media", "Reported switch port"])
     precondition(PortFace(pilot.connection!)?.mac == "14" && pilot.connection?.link.media == "100 Mb/s")
     pilot.portFocus = "nas"
@@ -73,9 +78,16 @@ func testLab() throws {
     precondition(PortFace(dense)?.grid == true && PortFace(dense)?.jacks.count == 48)
     dense.infrastructure?.ports = nil
     precondition(PortFace(dense)?.grid == false)
+    pilot.book.context?.sources.removeAll { $0.scope == "sample.k3s" }
+    precondition(pilot.readiness.last?.result == .unknown)
     pilot.activate(pilot.environments.first { $0.groupID == pilot.officeID })
     precondition(pilot.connection?.attachment == nil && pilot.connection?.link.id == "en8")
     precondition(pilot.book.context?.currentReadings.isEmpty == true)
+    network.refresh()
+    network.readNotice()
+    network.openReport()
+    network.resume()
+    network.setBrowsing(true)
     pilot.settings()
     pilot.refresh()
     pilot.requestNotifications(true)

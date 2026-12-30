@@ -191,7 +191,7 @@ extension ConnectionRoom {
                         Image(systemName: "arrow.right").font(.caption)
                         Text(change.new).fontWeight(.semibold)
                         Spacer()
-                        Text(change.key == nil ? "macOS" : now.infrastructure?.provider ?? "Report").font(.caption).foregroundColor(.secondary)
+                        Text(change.origin(now)).font(.caption).foregroundColor(.secondary)
                     }.textSelection(.enabled)
                 }
                 let missing = now.unavailable(from: base)
@@ -205,5 +205,13 @@ extension ConnectionRoom {
             }
             Button("Review hardware and security findings") { app.go(.security) }.buttonStyle(.link)
         }
+    }
+}
+
+extension NetworkSnapshot.Change {
+    func origin(_ reading: NetworkSnapshot) -> String {
+        if key?.hasPrefix("Bonjour\u{1f}") == true { return "Bonjour" }
+        if field == "LLDP neighbor" { return "LLDP" }
+        return key == nil ? "macOS" : reading.infrastructure?.provider ?? "Report"
     }
 }

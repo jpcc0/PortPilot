@@ -10,7 +10,7 @@ struct NavigationRail: View {
                 Text("PortPilot").font(.headline)
             }.padding(.leading, 82).frame(height: 52)
             VStack(alignment: .leading, spacing: 2) {
-                ForEach([Workspace.connection, .devices, .changes], id: \.self) { room in
+                ForEach([Workspace.connection, .devices, .changes, .directory], id: \.self) { room in
                     row(room.rawValue, room.symbol, app.room == room) { app.go(room) }
                 }
             }.padding(.horizontal, 9)

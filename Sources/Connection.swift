@@ -77,9 +77,9 @@ extension Pilot {
                 let missing = state.unavailable(from: base)
                 let supplied = base.infrastructure == nil || (state.infrastructure?.date ?? .distantPast) > began
                 let changes = state.changes(from: base)
-                if !changes.isEmpty && (supplied || changes.contains(where: { $0.key == nil })) {
+                if !changes.isEmpty && (supplied || changes.contains(where: { $0.key == nil || $0.origin(state) == "Bonjour" })) {
                     outcome = .changed
-                } else if missing.isEmpty && supplied && (base.neighbor == nil || (state.neighborDate ?? .distantPast) > began) {
+                } else if missing.isEmpty && supplied && (base.services == nil || (state.servicesDate ?? .distantPast) > began) && (base.neighbor == nil || (state.neighborDate ?? .distantPast) > began) {
                     let last = self.book.events.last { $0.referenceID == base.id && $0.sessionID == state.sessionID && $0.outcome == nil }
                     outcome = last?.restoredID != nil ? .recovered : .matching
                 }
@@ -147,7 +147,10 @@ struct ConnectionRoom: View {
                             ports(face, snapshot)
                         } else { unknown(snapshot) }
                         if reviewing { review }
-                        if !reviewing { attached }
+                        if !reviewing {
+                            if app.activePlace != nil && !app.showingSaved { ReadinessView(app: app, net: net) }
+                            attached
+                        }
                     } else {
                         unavailable
                         attached

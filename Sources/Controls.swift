@@ -121,7 +121,7 @@ struct QuickView: View {
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
             if replay.track != nil {
-                Toggle("Menu bar rates", isOn: $replay.showRates)
+                if !app.demo { Toggle("Menu bar rates", isOn: $replay.showRates) }
                 Button("Stop and clear replay") { replay.reset() }
             }
             Divider()

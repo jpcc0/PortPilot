@@ -35,7 +35,9 @@ struct AtlasGraph {
             case "access point", "access_point": self = .ap
             case "raspberry pi", "raspberrypi": self = .pi
             case "nas": self = .storage
-            case "k8s": self = .kubernetes
+            case "k8s", "kubernetes node": self = .kubernetes
+            case "workload": self = .container
+            case "bridge": self = .dock
             case "tailnet device": self = .tailnet
             case "virtual machine": self = .vm
             default: self = Self(rawValue: input.lowercased()) ?? .unknown

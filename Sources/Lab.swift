@@ -26,8 +26,32 @@ extension PortMap {
 }
 
 extension Pilot {
+    func seedCluster() {
+        guard demo, let physical = network.current?.infrastructure, let mac = physical.node("mac") else { return }
+        var nodes = [mac]
+        for i in 1...4 {
+            nodes.append(.init(id: "worker-\(i)", name: "Worker \(i)", role: "kubernetes node", availability: "Ready"))
+        }
+        nodes.append(.init(id: "web", name: "Web service", role: "workload", availability: "Running", services: ["Namespace demo"]))
+        let placement = PortMap.Link(a: "worker-2", portA: "Node", b: "web", portB: "Pod", evidence: "logical")
+        let report = PortMap(version: 1, observed: physical.observed, interface: physical.interface, nodes: nodes,
+                             links: [placement], scope: "sample.k3s", complete: false, provider: "K3s · demo")
+        book.context?.retain(report)
+    }
+    private func linkLabNodes() {
+        guard demo, let context = book.context,
+              let cluster = context.currentReadings.first(where: { $0.scope == "sample.k3s" }),
+              let lab = context.currentReadings.first(where: { $0.scope == "sample.lab" }) else { return }
+        for i in 1...4 {
+            guard let node = cluster.map.node("worker-\(i)"), let pi = lab.map.node("pi\(i)") else { continue }
+            book.context?.associations.append(.init(first: DirectoryIndex.deviceKey(cluster, node),
+                                                    second: DirectoryIndex.deviceKey(lab, pi), date: network.clock))
+        }
+    }
+
     func tryLab(changed: Bool = true) {
         sample()
+        guard demo else { return }
         advance()
         network.room = .office
         network.simulate(.normal)
@@ -35,8 +59,10 @@ extension Pilot {
         officeID = activePlace?.groupID
         network.room = .lab
         network.simulate(.normal)
+        seedCluster()
         savePlace("Home Lab", label: "Lab bench", note: "Four nodes on the access switch")
         labID = activePlace?.groupID
+        linkLabNodes()
         if let key = book.context?.key {
             book.context?.requirements[key] = [Requirement.Kind.dock, .wired, .speed, .nodes].map { Requirement(kind: $0) }
         }

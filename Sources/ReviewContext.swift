@@ -22,7 +22,7 @@ struct ReviewContext: Codable {
     }
     mutating func retain(_ map: PortMap) {
         guard let date = map.date else { return }
-        let last = sources.last { $0.environmentID == environmentID && $0.scope == map.scope && $0.sessionID == sessionID }
+        let last = sources.last { $0.environmentID == environmentID && $0.scope == map.scope && $0.map.provider == map.provider && $0.sessionID == sessionID }
         if last?.map == map { return }
         sources.append(SourceReading(environmentID: environmentID, sessionID: sessionID, date: date, map: map))
     }
@@ -68,11 +68,12 @@ struct Requirement: Codable, Identifiable {
 
 extension ReviewContext {
     var currentReadings: [SourceReading] {
-        var scopes = Set<String>()
-        return sources.reversed().filter { reading in
-            reading.environmentID == environmentID && reading.sessionID == sessionID
-                && scopes.insert(reading.scope ?? reading.id.uuidString).inserted
+        var newest = [String: SourceReading]()
+        for entry in sources where entry.environmentID == environmentID && entry.sessionID == sessionID {
+            let key = (entry.map.provider ?? "") + "\u{1f}" + (entry.scope ?? entry.id.uuidString)
+            if entry.date >= (newest[key]?.date ?? .distantPast) { newest[key] = entry }
         }
+        return newest.values.sorted { $0.date > $1.date }
     }
 }
 
@@ -113,7 +114,7 @@ extension Pilot {
         inspectingChange = false
         portFocus = "mac"
         if switching && demo {
-            if let id = place?.groupID, id == labID { network.room = .lab; network.simulate(.slowMove) }
+            if let id = place?.groupID, id == labID { network.room = .lab; network.simulate(.slowMove); seedCluster() }
             else if let id = place?.groupID, id == officeID { network.room = .office; network.simulate(.normal) }
         }
         highlightedIncident = nil
@@ -139,7 +140,7 @@ extension Pilot {
         if let scope = snapshot.infrastructure?.scope, scope != base.infrastructure?.scope,
            network.baselineID == nil, let place = activePlace, let context = book.context,
            let ids = context.sourceReferences[place.id.uuidString],
-           let report = context.sources.last(where: { ids.contains($0.id) && $0.scope == scope && $0.map.matches(base.link) }) {
+           let report = context.sources.last(where: { ids.contains($0.id) && $0.scope == scope && $0.map.provider == snapshot.infrastructure?.provider && $0.map.matches(base.link) }) {
             base.infrastructure = report.map
             base.attachment = report.map.attachment
         }

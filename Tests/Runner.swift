@@ -14,6 +14,7 @@ import Foundation
         try testProviders()
         try testConnection()
         try testLab()
+        try testDirectory()
         try testCases()
         try testScopes()
         try testReplay()
