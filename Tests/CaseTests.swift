@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 
 private struct CaseRegression: Error, CustomStringConvertible {
     let description: String
@@ -165,6 +166,72 @@ func testCases() throws {
     earlierReading.date = DeskDemo.clock(34)
     earlierReading.infrastructure?.observed = "2026-01-15T12:00:34Z"
     check(switchHistory.observeNetwork(earlierReading, baseline: normal).contains { $0.restoredID == port?.id }, "Fresh source can verify restoration")
+    // Correlate readings inside a bounded session, including hardware, without
+    // asserting a common cause or letting the next environment join.
+    var trail = Casebook()
+    trail.context = ReviewContext()
+    trail.context?.begin(lab)
+    homeBad.sessionID = trail.context?.sessionID
+    homeNow.sessionID = trail.context?.sessionID
+    var drive = Journal()
+    drive.observe(DeskDemo.devices(0), at: time)
+    trail.observeHardware(drive, at: time)
+    trail.observeNetwork(homeGood, baseline: homeGood)
+    trail.observeNetwork(homeBad, baseline: homeGood)
+    trail.recordCheck("Recovered", at: changed.date, reference: homeGood.id, interface: homeGood.link.id)
+    check(trail.events.last?.outcome == .unverified, "Unresolved observations cannot be marked recovered")
+    trail.observeNetwork(homeNow, baseline: homeGood)
+    trail.recordCheck("Recovered", at: after.date, reference: homeGood.id, interface: homeGood.link.id)
+    check(trail.events.last?.outcome == .recovered, "Verified recheck recorded")
+    let count = trail.events.count
+    trail.recordCheck("Recovered", at: after.date, reference: homeGood.id, interface: homeGood.link.id)
+    check(trail.events.count == count, "Repeated recheck callback coalesces")
+    let active = IncidentGroup.ordered(trail.history(drive))
+    check(active.count == 1 && Set(active[0].entries.map(\.domain)).isSuperset(of: [.network, .hardware]), "Correlate related domains")
+    trail.recordCheck("Matches reference", at: time.addingTimeInterval(95), reference: homeGood.id, interface: homeGood.link.id)
+    let device = drive.live.first!
+    trail.policy.deviceMutes[device.id.uuidString] = time.addingTimeInterval(3600)
+    check(trail.muted(device, at: after.date), "Device mute active")
+    let finding = Finding(recordID: device.id, category: .capability, title: "New keyboard interface",
+        before: "No keyboard", after: "Keyboard", why: "An input interface appeared.", next: "Check the dock.", actionable: true)
+    var hardware = Incident.finding(finding, record: device, date: after.date)
+    hardware.environmentID = lab
+    hardware.sessionID = trail.context?.sessionID
+    trail.events.append(hardware)
+    trail.snooze(hardware, until: after.date.addingTimeInterval(900))
+    check(!trail.permitsFinding(finding, in: drive, at: after.date), "One hardware finding snoozed")
+    trail.context?.begin(office)
+    check(!trail.muted(device, at: after.date) && trail.permitsFinding(finding, in: drive, at: after.date), "Hardware mute follows environment")
+    other.date = time.addingTimeInterval(96)
+    trail.observeNetwork(other, baseline: other)
+    check(IncidentGroup.ordered(trail.history(drive)).count == 3, "Split by elapsed time and session")
+    let savedPlace = SavedPlace(name: "Private label", label: "", note: "", date: time,
+                                network: homeGood, records: [], environmentID: lab)
+    check(savedPlace.compare(other, journal: Journal()).contains { $0.new.hasPrefix("Unavailable") }, "Cross-environment place comparison unavailable")
+    let privateName = "DO-NOT-SHARE\u{202E}/Users/Synthetic/Secret"
+    var unsafe = first
+    unsafe.title = privateName
+    unsafe.subject = privateName
+    unsafe.confidence = privateName
+    unsafe.evidence = privateName
+    unsafe.old = privateName
+    unsafe.new = privateName
+    unsafe.interfaceID = privateName
+    unsafe.sourceScope = privateName
+    unsafe.field = privateName
+    let report = TimelineReport(entries: trail.history(drive) + [unsafe],
+        marks: [unsafe.id.uuidString: Mark(note: privateName)], simulated: true)
+    let pdf = try report.pdf()
+    let output = String(decoding: try report.json(), as: UTF8.self)
+    check(report.format == "portpilot.incident.v3" && report.simulated, "Versioned timeline report")
+    check(report.rows.contains { $0.recheck == .recovered && $0.observedUTC != nil }, "Dated recheck appears in report")
+    guard let text = PDFDocument(data: pdf)?.string else { throw CaseRegression(description: "Unreadable redacted PDF") }
+    for serialized in [output, text] {
+        check(serialized.contains("Recovered") && serialized.contains("DNS servers changed"), "Preserve safe labels")
+        for secret in ["DO-NOT-SHARE", "Synthetic", lab.uuidString, "192.0.2.", "en8", "Desk dock"] {
+            check(!serialized.contains(secret), "No raw device or environment metadata in incident report")
+        }
+    }
     if !failures.isEmpty { throw CaseRegression(description: failures.joined(separator: " / ")) }
     print("PASS scoped event deduplication, DNS recovery, reference absence and v1 storage recovery")
 }

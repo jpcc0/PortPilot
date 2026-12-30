@@ -145,6 +145,7 @@ enum CheckOutcome: String, Codable {
 }
 
 struct ReviewPolicy: Codable {
+    var deviceMutes: [String: Date] = [:]
     var notifications = true
     var maintenanceUntil: Date? = nil
     func maintenance(at date: Date) -> Bool { maintenanceUntil.map { $0 > date } ?? false }
@@ -511,6 +512,12 @@ struct Casebook: Codable {
         let retained = Set(events.map { $0.id.uuidString } + hardware.events.map { $0.id.uuidString })
         marks = marks.filter { retained.contains($0.key) }
         journalScopes = journalScopes?.filter { retained.contains($0.key) }
+        let known = Set(hardware.records.map { $0.id.uuidString })
+        policies = policies?.mapValues { saved in
+            var policy = saved
+            policy.deviceMutes = saved.deviceMutes.filter { known.contains($0.key) && $0.value > cutoff }
+            return policy
+        }
         prior = prior.filter { $0.value.date >= cutoff }
         inventory = inventory?.filter { ($0.value.date ?? .distantPast) >= cutoff }
         activeNetwork = activeNetwork.filter { prior[$0.key] != nil }
