@@ -4,6 +4,7 @@ import Foundation
 /// the next delta. A segment boundary breaks the line and the rate calculation.
 struct ReplayTrack {
     struct Reading {
+        let start: Date
         let end: Date
         let duration: TimeInterval
         let received: UInt64
@@ -111,14 +112,14 @@ struct ReplayTrack {
         }
         rate.time = date.timeIntervalSinceReferenceDate
         rate.segment = segment
-        readings.append(Reading(end: date, duration: next.time - old.time,
+        readings.append(Reading(start: previous, end: date, duration: next.time - old.time,
                                 received: next.received - old.received, sent: next.sent - old.sent, rate: rate))
         trim(at: date)
     }
 
     func reading(at date: Date) -> Reading? {
-        guard let item = readings.first(where: { $0.end >= date }),
-              item.end.timeIntervalSince(date) < item.duration else { return nil }
+        guard let item = readings.first(where: { $0.end >= date }), date > item.start,
+              !events.contains(where: { $0.kind == .gap && $0.date == date }) else { return nil }
         return item
     }
 

@@ -251,7 +251,7 @@ private struct TrafficMonitor: View {
         if link.status == "Active" {
             InspectorLine("Observed active", series.observed.map { Duration.seconds($0).formatted(.time(pattern: .hourMinuteSecond)) })
         }
-        InspectorLine("Last configuration", series.latest?.configured?.formatted(date: .abbreviated, time: .standard))
+        InspectorLine("Last configuration", series.latest?.configured.map { ActivityClock.stamp($0, sample: sample, includeDate: true) })
         Text("Throughput comes from local byte counters. " + (ethernet ? "USB and Ethernet negotiate separately. " : "") +
              "The last configuration change can predate the current connection.")
             .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)

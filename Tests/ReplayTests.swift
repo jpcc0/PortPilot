@@ -71,6 +71,11 @@ func testReplay() throws {
     precondition(demo.readings.count < 900 && demo.readings.count > 800 && demo.range == .fifteen)
     precondition(demo.events.contains { $0.kind == .gap } && demo.events.contains { $0.kind == .link })
     precondition(demo.reading(at: demo.end.addingTimeInterval(-480)) == nil)
+    let gap = demo.events.first { $0.kind == .gap }!
+    precondition(demo.reading(at: gap.date) == nil)
+    precondition(demo.reading(at: gap.date.addingTimeInterval(-1)) != nil)
+    precondition(ActivityClock.stamp(gap.date, sample: true).hasSuffix(" UTC"))
+    precondition(demo.readings.allSatisfy { $0.rate.time == $0.end.timeIntervalSinceReferenceDate })
     recorder.retain(.minute)
     precondition(recorder.track?.readings.count == 60)
     recorder.retain(.fifteen)

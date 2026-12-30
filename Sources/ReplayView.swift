@@ -1,5 +1,13 @@
 import SwiftUI
 
+enum ActivityClock {
+    static func stamp(_ date: Date, sample: Bool, includeDate: Bool = false) -> String {
+        var format = Date.FormatStyle(date: includeDate ? .abbreviated : .omitted, time: .standard)
+        if sample { format.timeZone = TimeZone(secondsFromGMT: 0)! }
+        return format.format(date) + (sample ? " UTC" : "")
+    }
+}
+
 struct ReplayView: View {
     @ObservedObject var recorder: ReplayBuffer
     let track: ReplayTrack
@@ -27,13 +35,13 @@ struct ReplayView: View {
                         running: !recorder.paused && !sample, replay: track,
                         cursor: Binding(get: { time }, set: { cursor = $0 }))
             HStack {
-                Text(time.formatted(date: .omitted, time: .standard)).monospacedDigit().fixedSize()
+                Text(ActivityClock.stamp(time, sample: sample)).monospacedDigit().fixedSize()
                 Slider(value: offset, in: 0...track.range.seconds)
                     .accessibilityLabel("Replay time")
                     .accessibilityAdjustableAction { direction in
                         cursor = max(start, min(track.end, time.addingTimeInterval(direction == .increment ? 1 : -1)))
                     }
-                    .accessibilityValue(time.formatted(date: .omitted, time: .standard))
+                    .accessibilityValue(ActivityClock.stamp(time, sample: sample))
                 Button("Latest") { cursor = nil }.disabled(cursor == nil)
             }
             if let point = track.reading(at: time) {
@@ -69,7 +77,7 @@ struct ReplayView: View {
             ForEach(track.events.reversed()) { mark in
                 Button { cursor = mark.date } label: {
                     HStack(spacing: 10) {
-                        Text(mark.date.formatted(date: .omitted, time: .standard)).monospacedDigit()
+                        Text(ActivityClock.stamp(mark.date, sample: sample)).monospacedDigit()
                         Image(systemName: icon(mark.kind)).foregroundColor(.secondary).frame(width: 16)
                         Text(mark.kind == .gap ? "Gap · " + mark.title : mark.title)
                         Spacer()
