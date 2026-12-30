@@ -108,6 +108,14 @@ extension Pilot {
         book.context = context
         network.configure(context, reference: place?.network, invalidate: switching)
         highlightedProfile = place?.id
+        savedView = false
+        checkStatus = nil
+        inspectingChange = false
+        portFocus = "mac"
+        if switching && demo {
+            if let id = place?.groupID, id == labID { network.room = .lab; network.simulate(.slowMove) }
+            else if let id = place?.groupID, id == officeID { network.room = .office; network.simulate(.normal) }
+        }
         highlightedIncident = nil
         if !demo { network.refresh() }
         persistBook()

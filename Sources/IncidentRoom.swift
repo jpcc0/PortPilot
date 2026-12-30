@@ -4,19 +4,22 @@ struct WorkspaceFooter: View {
     @ObservedObject var app: Pilot
     var body: some View {
         HStack {
-            Button { app.closeNetwork() } label: { Label("Devices", systemImage: "chevron.left") }
-            Button("Network") { app.openNetwork() }
-            Spacer()
             if app.demo {
                 Label("Simulated data", systemImage: "play.rectangle.fill").foregroundColor(.blue)
+                Spacer()
                 ScenarioMenu(app: app)
-                Button("Exit sample") { app.live() }
+                Button("Use this Mac") { app.live() }
             } else {
                 if let warning = app.warning { Text(warning).lineLimit(1).help(warning).foregroundColor(amber) }
-                Button("Try sample") { let room = app.room; app.sample(); app.go(room) }
+                Spacer()
+                Button("Try sample lab") { app.tryLab() }
             }
-        }.padding(.horizontal, 16).frame(height: 43).background(surface)
+        }.padding(.horizontal, 16).frame(height: 41).background(surface)
     }
+}
+
+private enum HistoryScope: String, CaseIterable {
+    case current = "Current environment", all = "All environments", unassigned = "Unassigned"
 }
 
 struct IncidentRoom: View {
@@ -25,6 +28,7 @@ struct IncidentRoom: View {
     let security: Bool
     @State private var search = ""
     @FocusState private var searching: Bool
+    @State private var scope = HistoryScope.current
     @State private var category: Domain?
     @State private var priority: Importance?
     @State private var marked = false
@@ -33,124 +37,211 @@ struct IncidentRoom: View {
     @State private var useRange = false
     @State private var from = Date()
     @State private var through = Date()
+    @State private var filtering = false
+    @State private var policy = false
     @State private var export: ExportSelection?
     private struct ExportSelection: Identifiable {
         let id = UUID()
         let report: TimelineReport
     }
-    private var rows: [Incident] {
-        app.book.history(app.journal).filter { row in
-            if security && row.level == .info { return false }
-            if let category = category, category != row.domain { return false }
-            if let priority = priority, priority != row.level { return false }
-            if marked && app.book.marks[row.id.uuidString]?.bookmark != true { return false }
-            if pending && app.book.marks[row.id.uuidString]?.acknowledged == true { return false }
-            if useRange && (row.date < from || row.date >= through.addingTimeInterval(60)) { return false }
-            let fields = [row.subject, row.title, row.evidence, row.old, row.new, app.book.marks[row.id.uuidString]?.note ?? ""]
-            return search.isEmpty || fields.joined(separator: " ").localizedCaseInsensitiveContains(search)
+    private var history: [Incident] {
+        switch scope {
+        case .all: return app.book.history(app.journal)
+        case .current: return app.book.history(app.journal, in: app.book.context?.environmentID)
+        case .unassigned: return app.book.history(app.journal, in: nil)
         }
     }
+
+    private var filtered: Bool { marked || pending || useRange || category != nil || priority != nil }
+
+    private func visible(_ row: Incident) -> Bool {
+        if security && row.level == .info { return false }
+        if let category, category != row.domain { return false }
+        if let priority, priority != row.level { return false }
+        if marked && app.book.marks[row.id.uuidString]?.bookmark != true { return false }
+        if pending && app.book.marks[row.id.uuidString]?.acknowledged == true { return false }
+        if useRange && (row.date < from || row.date >= through.addingTimeInterval(60)) { return false }
+        let fields = [row.subject, row.title, row.evidence, row.old, row.new, app.book.marks[row.id.uuidString]?.note ?? ""]
+        return search.isEmpty || fields.joined(separator: " ").localizedCaseInsensitiveContains(search)
+    }
+
     var body: some View {
-        let items = rows
-        let current = items.first { $0.id == app.highlightedIncident } ?? items.first
+        let all = history
+        let items = all.filter(visible)
         return VStack(spacing: 0) {
             HStack(spacing: 12) {
                 WorkspacePicker(app: app)
                 if security {
                     Picker("Section", selection: $section) {
                         ForEach(["Findings", "Identities", "Firmware"], id: \.self) { Text($0) }
-                    }.labelsHidden().pickerStyle(.segmented).frame(width: 256)
-                } else {
-                    Toggle("Time range", isOn: $useRange)
+                    }.labelsHidden().pickerStyle(.segmented).fixedSize()
                 }
-                Spacer()
+                Spacer(minLength: 0)
                 if section == "Findings" {
-                    TextField("Search evidence", text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 210)
+                    TextField("Search evidence", text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 226)
                         .focused($searching)
                         .background(Button("") { searching = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true))
-                    Button {
-                        export = ExportSelection(report: TimelineReport(entries: items, marks: app.book.marks, simulated: app.demo))
-                    } label: { Label("Report", systemImage: "square.and.arrow.up") }.disabled(items.isEmpty)
+                    Button { showReport(items) } label: {
+                        Label("Report", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
+                    }.disabled(items.isEmpty).help("Preview redacted PDF or JSON")
                 }
-            }.padding(.leading, 82).padding(.trailing, 18).frame(height: 52).background(surface)
+            }.padding(.horizontal, 18).frame(height: 48).background(surface)
             Divider()
             if section == "Firmware" { firmwareList }
             else if section == "Identities" { identityList }
             else {
-                controls
-                if !security && useRange {
-                    HStack {
-                        DatePicker("From", selection: $from, displayedComponents: [.date,.hourAndMinute])
-                        DatePicker("Through", selection: $through, displayedComponents: [.date,.hourAndMinute])
-                        Spacer()
-                    }.padding(.horizontal, 16).padding(.bottom, 10)
-                }
+                controls(items.count)
                 Divider()
-                if let item = current {
-                    GeometryReader { size in
-                        HStack(spacing: 0) {
-                            ScrollViewReader { proxy in
-                                List(items, selection: Binding(get: { Optional(item.id) }, set: { app.highlightedIncident = $0 })) { entry in
-                                    incidentLabel(entry).tag(entry.id).id(entry.id)
-                                }.listStyle(.inset)
-                                .onAppear { proxy.scrollTo(item.id) }
-                                .onChange(of: app.highlightedIncident) { id in if let id = id { proxy.scrollTo(id) } }
-                            }.frame(width: min(385, max(292, size.size.width * 0.35)))
-                            Divider()
-                            EvidenceSheet(app: app, entry: item).id(item.id)
-                        }
-                    }
+                if let item = items.first(where: { $0.id == app.highlightedIncident }) ?? items.first {
+                    browser(item, all: all, items: items)
                 } else {
                     VStack(spacing: 10) {
-                        Image(systemName: "checkmark.circle").font(.largeTitle).foregroundColor(.secondary)
+                        Image(systemName: search.isEmpty && !filtered ? "clock" : "line.3.horizontal.decrease.circle")
+                            .font(.largeTitle).foregroundColor(.secondary)
                         Text("No matching observations").font(.headline)
-                        Text("Check your filters or return after a connection changes.").foregroundColor(.secondary)
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if filtered || !search.isEmpty {
+                            Button("Clear filters") { clear() }
+                        } else {
+                            Text("Future changes will appear here. Switch to all environments to see earlier activity.")
+                                .foregroundColor(.secondary).multilineTextAlignment(.center)
+                        }
+                    }.padding().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             Divider()
             WorkspaceFooter(app: app)
-        }.background(panel).ignoresSafeArea()
+        }.background(panel)
         .sheet(item: $export) { selection in TimelineExport(report: selection.report) }
         .onAppear {
             through = Calendar.current.dateInterval(of: .minute, for: app.bookTime)?.start ?? app.bookTime
             from = through.addingTimeInterval(-86400)
+            if let id = app.highlightedIncident, let match = app.book.history(app.journal).first(where: { $0.id == id }),
+               match.environmentID != app.book.context?.environmentID { scope = .all }
+            requested(app.securitySection)
+        }.onChange(of: app.securitySection) { requested($0) }
+    }
+
+    private func browser(_ item: Incident, all: [Incident], items: [Incident]) -> some View {
+        let groups = IncidentGroup.ordered(all)
+        let ids = Set(items.map(\.id))
+        let shown = groups.reversed().compactMap { $0.matching(ids) }
+        let nearby = groups.first { $0.entries.contains { $0.id == item.id } }?.entries ?? []
+        return GeometryReader { size in
+            HStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    List(selection: Binding(get: { Optional(item.id) }, set: { app.highlightedIncident = $0 })) {
+                        ForEach(shown) { group in
+                            Section {
+                                ForEach(group.entries.reversed()) { entry in
+                                    incidentLabel(entry).tag(entry.id).id(entry.id)
+                                }
+                            } header: {
+                                if group.entries.count > 1 {
+                                    Text("\(group.entries.count) nearby events")
+                                }
+                            }
+                        }
+                    }.listStyle(.inset)
+                    .onAppear { proxy.scrollTo(item.id) }
+                    .onChange(of: app.highlightedIncident) { id in if let id { proxy.scrollTo(id) } }
+                }.frame(width: min(355, max(245, size.size.width * 0.36)))
+                Divider()
+                EvidenceSheet(app: app, entry: item, nearby: nearby) { row in
+                    clear()
+                    app.highlightedIncident = row.id
+                    if security && row.level == .info { app.go(.timeline) }
+                }.id(item.id)
+            }
         }
     }
 
-    var controls: some View {
+    private func showReport(_ items: [Incident]) {
+        export = ExportSelection(report: TimelineReport(entries: items, marks: app.book.marks, simulated: app.demo))
+    }
+    private func requested(_ value: String?) {
+        guard let value else { return }
+        section = value == "Report" ? "Findings" : value
+        if value == "Report" { showReport(history.filter(visible)) }
+        app.securitySection = nil
+    }
+    private func clear() {
+        search = ""
+        category = nil
+        priority = nil
+        useRange = false
+        pending = false
+        marked = false
+    }
+
+    private func controls(_ count: Int) -> some View {
         HStack(spacing: 14) {
+            Picker("History", selection: $scope) {
+                ForEach(HistoryScope.allCases, id: \.self) { option in Text(option.rawValue).tag(option) }
+            }.labelsHidden().frame(width: 184)
+            Button { filtering.toggle() } label: {
+                Label(filtered ? "Filtered" : "Filter", systemImage: filtered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+            }.popover(isPresented: $filtering) { filters }
+            Text("\(count) events").font(.callout).foregroundColor(.secondary)
+            Spacer()
+            Button { policy.toggle() } label: {
+                if app.book.policy.maintenance(at: app.bookTime) {
+                    Label("Maintenance", systemImage: "wrench.and.screwdriver")
+                } else {
+                    Label("Alerts", systemImage: app.book.policy.notifications ? "bell" : "bell.slash")
+                }
+            }.popover(isPresented: $policy) { CasePolicyView(app: app) }
+        }.padding(.horizontal, 15).frame(height: 42)
+    }
+
+    private var filters: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Filter observations").font(.headline)
             Picker("Source", selection: $category) {
                 Text("All sources").tag(nil as Domain?)
                 ForEach(Domain.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
-            }.labelsHidden().frame(width: 155)
+            }
             Picker("Priority", selection: $priority) {
                 Text("All priorities").tag(nil as Importance?)
                 ForEach(Importance.allCases.filter { !security || $0 != .info }, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
-            }.labelsHidden().frame(width: 130)
+            }
             Toggle("Unacknowledged", isOn: $pending)
             Toggle("Bookmarks", isOn: $marked)
-            Spacer()
-            Button(security ? "Open timeline" : "Open security") { app.go(security ? .timeline : .security) }.buttonStyle(.link)
-        }.padding(.horizontal, 16).frame(height: 44)
+            Toggle("Time range", isOn: $useRange)
+            if useRange {
+                DatePicker("From", selection: $from, displayedComponents: [.date,.hourAndMinute])
+                DatePicker("Through", selection: $through, displayedComponents: [.date,.hourAndMinute])
+                if through < from { Text("Choose an end after the start.").foregroundColor(amber) }
+            }
+            HStack {
+                Button("Reset") { clear() }
+                Spacer()
+                Button("Done") { filtering = false }.keyboardShortcut(.defaultAction)
+            }
+        }.padding(16).frame(width: 322)
     }
 
-    func incidentLabel(_ item: Incident) -> some View {
+    private func environment(_ id: UUID?) -> String {
+        guard let id else { return "Unassigned" }
+        return app.book.places.last(where: { $0.groupID == id })?.name ?? "Former environment"
+    }
+
+    private func incidentLabel(_ item: Incident) -> some View {
         let flag = app.book.marks[item.id.uuidString] ?? Mark()
-        return HStack(alignment: .top, spacing: 9) {
-            Image(systemName: item.domain.icon).font(.title3).frame(width: 22)
-                .foregroundColor(item.level == .review && !flag.acknowledged ? amber : .blue)
-            VStack(alignment: .leading, spacing: 4) {
+        let summary = scope == .all ? environment(item.environmentID) : item.level.rawValue
+        return HStack(alignment: .top, spacing: 8) {
+            Image(systemName: item.domain.icon).font(.title3).frame(width: 21)
+                .foregroundColor(item.level == .review && !flag.acknowledged ? amber : .secondary)
+            VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Text(item.title).fontWeight(.semibold).lineLimit(1)
-                    Spacer()
+                    Text(item.title).fontWeight(.semibold).lineLimit(2)
+                    Spacer(minLength: 0)
                     if flag.bookmark { Image(systemName: "bookmark.fill").accessibilityLabel("Bookmarked") }
                     if flag.acknowledged { Image(systemName: "checkmark.circle").accessibilityLabel("Acknowledged") }
                 }
-                Text(item.subject + "  ·  " + item.level.rawValue).lineLimit(1)
+                Text(item.subject + "  ·  " + summary).lineLimit(1)
                 Text(app.stamp(item.date)).font(.caption).foregroundColor(.secondary).lineLimit(1)
             }
-        }.padding(.vertical, 6)
+        }.padding(.vertical, 5).accessibilityElement(children: .combine)
     }
 
     private var identityList: some View {
@@ -233,58 +324,163 @@ enum Advisory {
     }
 }
 
-struct EvidenceSheet: View {
+private struct CasePolicyView: View {
+    @ObservedObject var app: Pilot
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Alerts · " + app.environmentName).font(.headline).lineLimit(2)
+            Toggle("Allow alerts for this environment", isOn: Binding(
+                get: { app.book.policy.notifications },
+                set: { app.book.policy.notifications = $0; app.persistBook() }
+            ))
+            if app.demo { Text("Notifications are never sent from a sample.") }
+            else if !app.notify { Text("Notifications are off for the app. Enable them in PortPilot Settings.") }
+            Divider()
+            Text("Expected maintenance").fontWeight(.medium)
+            Text("Record changes and silence alerts here while you work. Approvals stay unchanged.")
+                .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let until = app.book.policy.maintenanceUntil, until > app.bookTime {
+                Text("Until " + app.stamp(until)).monospacedDigit()
+                Button("End maintenance") { maintenance(nil) }
+            } else {
+                HStack {
+                    Button("15 minutes") { maintenance(900) }
+                    Button("1 hour") { maintenance(3600) }
+                    Button("4 hours") { maintenance(14400) }
+                }
+            }
+        }.padding(16).frame(width: 314)
+    }
+
+    private func maintenance(_ duration: TimeInterval?) {
+        app.book.policy.maintenanceUntil = duration.map { app.bookTime.addingTimeInterval($0) }
+        app.persistBook()
+    }
+}
+
+private struct EvidenceSheet: View {
     @ObservedObject var app: Pilot
     let entry: Incident
+    let nearby: [Incident]
+    let inspect: (Incident) -> Void
     @State private var note = ""
-    var mark: Mark { app.book.marks[entry.id.uuidString] ?? Mark() }
+    @State private var report = false
+    private var mark: Mark { app.book.marks[entry.id.uuidString] ?? Mark() }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 15) {
                 HStack {
-                    Label(entry.domain.rawValue, systemImage: entry.domain.icon).foregroundColor(.blue)
+                    Label(entry.domain.rawValue, systemImage: entry.domain.icon).foregroundColor(.secondary)
                     Text("·")
                     Text(entry.level.rawValue).fontWeight(.medium).foregroundColor(entry.level == .review ? amber : .secondary)
                     Spacer()
+                    if entry.level != .info { snoozeMenu }
                     Button { app.mark(entry.id) { $0.bookmark.toggle() } } label: {
                         Image(systemName: mark.bookmark ? "bookmark.fill" : "bookmark")
                     }.accessibilityLabel(mark.bookmark ? "Remove bookmark" : "Bookmark event")
                 }
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(entry.title).font(.title2.bold())
+                    Text(entry.title).font(.title3.bold())
                     Text(entry.subject + "  ·  " + app.stamp(entry.date)).foregroundColor(.secondary)
+                    if entry.maintenance == true {
+                        Label("During expected maintenance", systemImage: "wrench.and.screwdriver")
+                    }
+                    if let until = app.book.snoozedUntil(entry, at: app.bookTime) {
+                        Label("Snoozed until " + app.stamp(until), systemImage: "bell.slash")
+                    }
                 }
                 Difference(old: entry.old, new: entry.new)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Supporting evidence").font(.headline)
-                    Text((app.demo && !entry.evidence.hasPrefix("Simulation") ? "Simulated · " : "") + entry.evidence).textSelection(.enabled)
-                    Text("Confidence · " + entry.confidence).foregroundColor(.secondary)
-                }
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Why it matters").font(.headline)
                     Text(entry.impact)
-                }
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Next step").font(.headline)
+                    Text("Next step").font(.headline).padding(.top, 6)
                     Text(entry.advice)
                 }
-                Divider()
-                HStack {
-                    TextField("Private note", text: $note).textFieldStyle(.roundedBorder)
-                    Button("Save note") { app.mark(entry.id) { $0.note = clean(note, limit: 500); note = $0.note } }.disabled(note == mark.note)
-                }
-                HStack {
+                HStack(spacing: 10) {
                     if let record = app.journal.record(entry.recordID) {
                         Button("Review accessory") { app.navigate(record.id, to: record.connected ? .changes : .history) }
-                    } else if entry.domain == .network || entry.domain == .infrastructure {
+                    } else if (entry.domain == .network || entry.domain == .infrastructure) &&
+                                entry.environmentID == app.book.context?.environmentID {
                         Button("Compare network") { app.go(.network); app.network.page = .changes }
                     }
-                    Spacer()
+                    Spacer(minLength: 0)
                     Button(mark.acknowledged ? "Reopen" : "Acknowledge") { app.mark(entry.id) { $0.acknowledged.toggle() } }
                         .buttonStyle(.borderedProminent)
                 }
-                Text("Acknowledging a finding leaves approvals unchanged.").font(.caption).foregroundColor(.secondary)
-            }.padding(23).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Acknowledging leaves approvals unchanged.").font(.caption).foregroundColor(.secondary)
+                Divider()
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Supporting evidence").font(.headline)
+                    Text((app.demo && !entry.evidence.hasPrefix("Simulation") ? "Simulated · " : "") + entry.evidence).textSelection(.enabled)
+                    Text("Confidence · " + entry.confidence).foregroundColor(.secondary)
+                    if let date = entry.sourceDate {
+                        Text("Observed " + app.stamp(date)).foregroundColor(.secondary)
+                    }
+                }
+                if nearby.count > 1 { chronology }
+                VStack(alignment: .leading, spacing: 11) {
+                    Divider()
+                    HStack {
+                        TextField("Private note", text: $note).textFieldStyle(.roundedBorder)
+                        Button("Save note") { app.mark(entry.id) { $0.note = clean(note, limit: 500); note = $0.note } }
+                            .disabled(note == mark.note)
+                    }
+                    Button { report = true } label: {
+                        Label("Report this incident…", systemImage: "square.and.arrow.up")
+                    }
+                }
+            }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
         }.onAppear { note = mark.note }
+        .sheet(isPresented: $report) {
+            TimelineExport(report: TimelineReport(entries: Array(nearby.reversed()), marks: app.book.marks, simulated: app.demo))
+        }
+    }
+
+    private var chronology: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("Incident timeline").font(.headline)
+            Text("Nearby readings from this session. Timing alone cannot establish a cause.")
+                .font(.callout).foregroundColor(.secondary)
+            ForEach(nearby) { row in
+                Button { inspect(row) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(clock(row.date)).monospacedDigit().foregroundColor(.secondary)
+                        Image(systemName: row.domain.icon).frame(width: 18)
+                        Text(row.title).fontWeight(row.id == entry.id ? .semibold : .regular).multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundColor(row.id == entry.id ? .primary : .accentColor)
+                    .disabled(row.id == entry.id)
+                    .accessibilityLabel(app.stamp(row.date) + " " + row.subject + " " + row.title)
+            }
+        }
+    }
+
+    private func clock(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        if app.demo { formatter.timeZone = TimeZone(secondsFromGMT: 0) }
+        formatter.dateFormat = "HH:mm:ss"
+        return formatter.string(from: date)
+    }
+
+    private var snoozeMenu: some View {
+        Menu {
+            Button("15 minutes") { snooze(900) }
+            Button("1 hour") { snooze(3600) }
+            Button("24 hours") { snooze(86400) }
+            if app.book.snoozedUntil(entry, at: app.bookTime) != nil {
+                Divider()
+                Button("Resume alerts") { snooze(nil) }
+            }
+        } label: {
+            Label("Snooze", systemImage: "bell.slash")
+        }.fixedSize().help("Silence this finding in its environment")
+    }
+    private func snooze(_ duration: TimeInterval?) {
+        let until = duration.map { app.bookTime.addingTimeInterval($0) }
+        app.book.snooze(entry, until: until)
+        app.persistBook()
     }
 }

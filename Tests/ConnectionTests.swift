@@ -43,3 +43,43 @@ func testConnection() throws {
     pilot.stop()
     print("PASS explicit location and version, stale LLDP, session cancellation and restored context")
 }
+
+func testLab() throws {
+    let pilot = Pilot()
+    pilot.start(demonstration: true)
+    let network = pilot.network
+    pilot.tryLab(changed: false)
+    let approved = pilot.activePlace!
+    let first = try JSONEncoder().encode(approved)
+    let initial = PortFace(pilot.connection!)!
+    precondition(initial.mac == "07" && initial.jacks.count == 16 && initial.jacks.filter(\.up).count == 8)
+    network.simulate(.slowMove)
+    precondition(pilot.connectionChanges.map(\.field).sorted() == ["Ethernet media", "Reported switch port"])
+    precondition(PortFace(pilot.connection!)?.mac == "14" && pilot.connection?.link.media == "100 Mb/s")
+    pilot.portFocus = "nas"
+    pilot.savedView = true
+    let saved = PortFace(pilot.connection!)!
+    precondition(saved.mac == "07" && saved.jack(for: pilot.portFocus)?.id == "12")
+    precondition(pilot.connection?.link.media == "1 Gb/s")
+    pilot.checkAgain()
+    precondition(pilot.checkStatus == .changed)
+    network.simulate(.normal)
+    pilot.checkAgain()
+    precondition(pilot.checkStatus == .recovered)
+    let preserved = try JSONDecoder().decode(SavedPlace.self, from: first)
+    precondition(pilot.activePlace?.id == preserved.id && pilot.activePlace?.network?.infrastructure == preserved.network?.infrastructure)
+    var dense = pilot.connection!
+    dense.infrastructure?.ports = (1...48).map { .init(device: "access", name: String(format: "%02d", $0)) }
+    precondition(PortFace(dense)?.grid == true && PortFace(dense)?.jacks.count == 48)
+    dense.infrastructure?.ports = nil
+    precondition(PortFace(dense)?.grid == false)
+    pilot.activate(pilot.environments.first { $0.groupID == pilot.officeID })
+    precondition(pilot.connection?.attachment == nil && pilot.connection?.link.id == "en8")
+    precondition(pilot.book.context?.currentReadings.isEmpty == true)
+    pilot.settings()
+    pilot.refresh()
+    pilot.requestNotifications(true)
+    precondition(pilot.bookStore == nil && !pilot.notify && network.sample && !network.busy && !network.browsing)
+    pilot.stop()
+    print("PASS simulated lab, selected station, 48 ports, verified recheck and Office isolation")
+}

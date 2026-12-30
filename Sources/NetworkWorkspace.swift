@@ -24,10 +24,6 @@ struct NetworkWorkspace: View {
                 }.padding(10).background(amber.opacity(0.08))
             }
             HStack(spacing: 0) {
-                if !state.atlasExpanded {
-                    sidebar.frame(width: 188)
-                    Divider()
-                }
                 VStack(spacing: 0) {
                     if let _ = state.selected {
                         if state.page == .map {
@@ -104,9 +100,22 @@ struct NetworkWorkspace: View {
     }
     private var toolbar: some View {
         HStack(spacing: 12) {
-            WorkspacePicker(app: app)
+            Menu {
+                Section("Interfaces") {
+                    ForEach(state.rows) { row in
+                        Button(row.id + " · " + row.kind + (row.primary ? " · Default" : "")) { state.select(row.id) }
+                    }
+                }
+                Section("Saved networks") {
+                    ForEach(state.scopedBaselines.reversed()) { entry in
+                        Button(entry.name + " · " + app.stamp(entry.date)) { state.chooseReference(entry.id); state.page = .changes }
+                    }
+                    if app.activePlace != nil { Button("Environment reference") { state.chooseReference(nil) } }
+                }
+            } label: { Text(state.selected?.id ?? "Interface").monospaced() }
+            .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Interfaces and saved networks")
             Button { state.atlasExpanded.toggle() } label: { Image(systemName: "sidebar.left") }.buttonStyle(.plain)
-                .accessibilityLabel("Toggle interface sidebar")
+                .accessibilityLabel("Toggle sidebar")
             Spacer(minLength: 0)
             ViewThatFits(in: .horizontal) {
                 Picker("Section", selection: $state.page) {
@@ -128,7 +137,7 @@ struct NetworkWorkspace: View {
                 naming = true
             } label: { Image(systemName: "bookmark") }.help("Save baseline (⌘S)").accessibilityLabel("Save network baseline")
                 .disabled(state.current == nil).keyboardShortcut("s")
-        }.padding(.leading, 82).padding(.trailing, 18).frame(height: 52).background(surface)
+        }.padding(.leading, state.atlasExpanded ? 82 : 18).padding(.trailing, 18).frame(height: 52).background(surface)
     }
     @ViewBuilder private var sourceItems: some View {
         Text("Reports enter local history")
@@ -155,59 +164,6 @@ struct NetworkWorkspace: View {
         }.padding(.horizontal, 14).padding(.vertical, 9)
     }
 
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button { app.closeNetwork() } label: { Label("Devices", systemImage: "chevron.left") }
-                .buttonStyle(.link).keyboardShortcut("3").padding(.horizontal, 8)
-            Text("Interfaces").font(.headline).padding(.horizontal, 8)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(state.rows) { item in
-                        Button { state.select(item.id) } label: {
-                            HStack(spacing: 9) {
-                                Image(systemName: item.kind == "Wi-Fi" ? "wifi" : (item.kind == "VPN" ? "lock.shield" : item.kind == "Tunnel" ? "network" : "cable.connector"))
-                                    .foregroundColor(item.id == state.selection ? Color.blue : .secondary)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(item.id + "  ·  " + item.kind).lineLimit(1).fontWeight(.medium)
-                                    Text(item.address).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                                    if item.primary { Text("Primary interface").font(.caption).foregroundColor(.secondary) }
-                                }
-                                Spacer(minLength: 0)
-                            }.padding(9).contentShape(Rectangle())
-                            .background(item.id == state.selection ? Color.blue.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                        }.buttonStyle(.plain)
-                    }
-                }
-            }
-            Divider()
-            Text("Saved networks").font(.headline).padding(.horizontal, 8)
-            if state.scopedBaselines.isEmpty {
-                Text("Save a known connection to compare it later.").font(.callout).foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8)
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 3) {
-                        ForEach(Array(state.scopedBaselines.reversed())) { entry in
-                            Button {
-                                state.chooseReference(entry.id)
-                                state.page = .changes
-                            } label: {
-                                HStack {
-                                    Image(systemName: state.baselineID == entry.id ? "bookmark.fill" : "bookmark")
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(entry.name).lineLimit(1)
-                                        Text(app.stamp(entry.date))
-                                            .font(.caption).foregroundColor(.secondary)
-                                    }
-                                    Spacer(minLength: 0)
-                                }.padding(7).contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                }.frame(maxHeight: 152)
-            }
-        }.padding(11).background(surface)
-    }
     private var services: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -241,11 +197,11 @@ struct NetworkWorkspace: View {
     private var changes: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Compare connections").font(.title2.bold())
-            if let old = state.baseline, let now = state.current {
+            if let now = state.current, let old = app.referenceFor(now) {
                 HStack {
                     Text(old.name + " · " + old.link.id).font(.headline)
                     Spacer()
-                    Button("Delete baseline…") { removing = true }
+                    if state.baselineID != nil { Button("Delete baseline…") { removing = true } }
                 }
                 let missing = now.unavailable(from: old)
                 if !missing.isEmpty {
@@ -273,7 +229,7 @@ struct NetworkWorkspace: View {
                 Text("A changed address may come from DHCP or a VPN. A missing advertisement may reflect sleep or permission settings. Confirm unexpected changes before saving a new baseline.")
                     .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Select a saved network on the left or save an initial baseline. Your USB approvals are independent.").foregroundColor(.secondary)
+                Text("Select a reference from the interface menu or save an initial baseline. Your USB approvals are independent.").foregroundColor(.secondary)
             }
         }
     }

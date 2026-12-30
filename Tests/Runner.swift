@@ -13,6 +13,7 @@ import Foundation
         try testTelemetry()
         try testProviders()
         try testConnection()
+        try testLab()
         try testCases()
         try testScopes()
         try testReplay()

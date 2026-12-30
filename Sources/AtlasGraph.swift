@@ -115,8 +115,8 @@ struct AtlasGraph {
     func links(_ id: String) -> [Edge] { incident[id, default: []].map { edges[$0] } }
 
     /// Reject broken, duplicate or cyclic associations instead of drawing a guessed cable.
-    static func accessories(_ records: [Record], for name: String) -> [Record] {
-        let live = records.filter { $0.connected && !$0.device.token.isEmpty }
+    static func accessories(_ records: [Record], for name: String, saved: Bool = false) -> [Record] {
+        let live = records.filter { $0.connected && (saved || !$0.device.token.isEmpty) }
         let matches = live.filter { $0.device.networks.contains(name) }
         guard matches.count == 1, var current = matches.first else { return [] }
         var chain = [current]

@@ -9,9 +9,21 @@ let surface = Color(nsColor: .windowBackgroundColor)
 
 struct PilotWindow: View {
     @ObservedObject var app: Pilot
+    @ObservedObject var net: NetworkReview
+    init(app: Pilot) { self.app = app; self.net = app.network }
     @FocusState var searching: Bool
     var body: some View {
+        HSplitView {
+            if !net.atlasExpanded || app.room != .network {
+                NavigationRail(app: app, net: net)
+                    .frame(minWidth: 185, idealWidth: app.room == .devices ? 237 : 198, maxWidth: 265)
+            }
+            content.frame(minWidth: 620, maxWidth: .infinity, maxHeight: .infinity)
+        }.ignoresSafeArea().accentColor(.blue)
+    }
+    @ViewBuilder var content: some View {
         switch app.room {
+        case .connection, .changes: ConnectionRoom(app: app, net: net)
         case .devices: hardware
         case .network: NetworkWorkspace(app: app, state: app.network)
         case .security, .timeline: IncidentRoom(app: app, network: app.network, security: app.room == .security).id(app.room)
@@ -21,7 +33,7 @@ struct PilotWindow: View {
 
     private var hardware: some View {
         GeometryReader { geometry in
-            let right = app.inspector && geometry.size.width >= 1030
+            let right = app.inspector && geometry.size.width >= 810
             VStack(spacing: 0) {
                 header(geometry.size.width)
                 Divider()
@@ -34,8 +46,6 @@ struct PilotWindow: View {
                     notice(message, icon: "info.circle", color: .blue) { app.message = nil }
                 }
                 HStack(spacing: 0) {
-                    Sidebar(app: app).frame(width: geometry.size.width < 950 ? 218 : 244)
-                    Divider()
                     if app.table {
                         InventoryTable(app: app)
                     } else if let r = app.selected, !app.loading || app.problem != nil {
@@ -70,13 +80,10 @@ struct PilotWindow: View {
 
     func header(_ width: CGFloat) -> some View {
         HStack(spacing: 12) {
-            HStack(spacing: 7) {
-                Image(nsImage: portGlyph()).foregroundColor(.blue)
-                Text("PortPilot").font(.system(size: 15, weight: .semibold))
-            }
+            Text("Devices").font(.headline)
             Spacer(minLength: 0)
             Button { app.openNetwork() } label: {
-                if width >= 980 { Label("Network", systemImage: "network") }
+                if width >= 810 { Label("Network", systemImage: "network") }
                 else { Image(systemName: "network") }
             }.help("Network topology (⌘3)").accessibilityLabel("Network topology").keyboardShortcut("3")
             Button { app.table.toggle() } label: {
@@ -100,22 +107,22 @@ struct PilotWindow: View {
                 if !app.search.isEmpty {
                     Button { app.search = "" } label: { Image(systemName: "xmark.circle.fill") }.accessibilityLabel("Clear search")
                 }
-            }.padding(6).frame(width: width < 950 ? 130 : 185).background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 7))
+            }.padding(6).frame(width: width < 810 ? 130 : 185).background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 7))
                 .background(Button("") { searching = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true))
-            if width >= 1030 {
+            if width >= 810 {
                 Button { app.inspector.toggle() } label: { Image(systemName: "sidebar.right") }
                     .accessibilityLabel("Toggle inspector").help("Toggle inspector (⌘I)").keyboardShortcut("i")
             }
         }
         .buttonStyle(.plain).labelStyle(.titleAndIcon)
-        .padding(.leading, 82).padding(.trailing, 18).frame(height: 52).background(surface)
+        .padding(.leading, 18).padding(.trailing, 18).frame(height: 52).background(surface)
     }
 
     var bottom: some View {
         HStack(spacing: 12) {
             if app.demo {
                 Label("Simulated data", systemImage: "play.rectangle.fill").fontWeight(.semibold).foregroundColor(.blue)
-                Text("Desk dock  ·  \(app.step == 0 ? "Ready" : app.step == 10 ? "Baseline saved" : app.step == 30 ? "Changes observed" : app.step == 42 ? "Serial disconnected" : app.step == 45 ? "Serial reconnected" : "Custom scenario")")
+                Text("Desk dock  ·  \(app.step == 0 ? "Ready" : app.step == 10 ? "Baseline saved" : app.step == 30 ? "Changes observed" : app.step == 42 ? "Serial disconnected" : app.step == 45 ? "Serial reconnected" : "Custom scenario")").lineLimit(1)
                 Spacer()
                 ScenarioMenu(app: app)
                 if app.step > 0 && app.step < 45 { Button("Restart") { app.sample() }.buttonStyle(.link) }
@@ -158,21 +165,6 @@ struct Sidebar: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 3) {
-                    if app.search.isEmpty {
-                        Text("Workspace").sectionHeading()
-                        ForEach([Workspace.network, .security, .places, .timeline]) { place in
-                            Button {
-                                if place == .network { app.openNetwork() } else { app.go(place) }
-                            } label: {
-                                HStack(spacing: 9) {
-                                    Image(systemName: place.symbol).frame(width: 18).foregroundColor(.blue)
-                                    Text(place == .network ? "Network topology" : place.rawValue)
-                                    Spacer()
-                                }.contentShape(Rectangle()).padding(.horizontal, 10).frame(height: 26)
-                            }.buttonStyle(.plain)
-                        }
-                        Divider().padding(.top, 7)
-                    }
                     Text(app.search.isEmpty ? "Connections" : "Search results").sectionHeading()
                     if app.search.isEmpty {
                         Label("This Mac", systemImage: "laptopcomputer").fontWeight(.medium).padding(.horizontal, 10).frame(height: 29)

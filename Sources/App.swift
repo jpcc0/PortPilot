@@ -53,7 +53,7 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
         } else { window.center() }
         if !capture {
             observers.append(NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
-                self?.model.closeNetwork()
+                self?.model.network.setBrowsing(false)
             })
             status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             status?.button?.image = portGlyph()
@@ -74,7 +74,9 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
             UNUserNotificationCenter.current().delegate = self
         }
         model.start(demonstration: capture || args.contains("--demo"), temporary: capture || measure || launchCheck)
-        if args.contains("--network") && !capture { model.openNetwork() }
+        if args.contains("--network") && !capture {
+            if model.demo { model.tryLab() } else { model.openNetwork() }
+        }
         open()
         if capture {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -127,7 +129,7 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
     }
     func updateStatus() {
         let count = model.showCount ? model.reviewRoots.count : 0
-        status?.button?.title = count > 0 ? " \(count)" : ""
+        status?.button?.title = (count > 0 ? " \(count)" : "") + (model.replay.compact.map { " " + $0 } ?? "")
         status?.button?.setAccessibilityLabel("PortPilot, \(count) connections for review")
     }
     @objc func togglePopover() {
@@ -162,6 +164,16 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
             open()
         }
     }
+    @objc func chooseDetail(_ item: NSMenuItem) {
+        switch item.title {
+        case "Activity": model.openPage(.traffic)
+        case "Sources": model.openPage(.providers)
+        case "Firmware": model.securitySection = "Firmware"; model.go(.security)
+        case "Incident report…": model.securitySection = "Report"; model.go(.timeline)
+        default: model.tryLab()
+        }
+        open()
+    }
     func makeMenu() {
         let bar = NSMenu()
         func section(_ name: String) -> NSMenu {
@@ -185,6 +197,10 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
             item.keyEquivalentModifierMask = [.command, .option]
             item.representedObject = place.rawValue
             item.target = self
+        }
+        spaces.addItem(.separator())
+        for title in ["Activity", "Sources", "Firmware", "Incident report…", "Try sample lab"] {
+            spaces.addItem(withTitle: title, action: #selector(chooseDetail(_:)), keyEquivalent: "").target = self
         }
         let windows = section("Window")
         windows.addItem(withTitle: "Show PortPilot", action: #selector(open), keyEquivalent: "1").target = self

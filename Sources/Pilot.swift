@@ -10,7 +10,14 @@ enum Dialog: String, Identifiable {
 
 final class Pilot: ObservableObject {
     @Published var journal = Journal()
-    @Published var room: Workspace = .devices
+    @Published var room: Workspace = .connection
+    @Published var securitySection: String?
+    @Published var savedView = false
+    @Published var portFocus = "mac"
+    @Published var checkStatus: CheckOutcome?
+    @Published var inspectingChange = false
+    var labID: UUID?
+    var officeID: UUID?
     @Published var book = Casebook()
     @Published var highlightedIncident: UUID?
     @Published var highlightedProfile: UUID?
@@ -23,6 +30,10 @@ final class Pilot: ObservableObject {
         if workspace != .network && network.browsing { network.setBrowsing(false) }
         if workspace != .devices { network.reopenSample() }
         room = workspace
+    }
+    func openPage(_ page: NetworkPage) {
+        go(.network)
+        network.page = page
     }
     func openNetwork() {
         go(.network)
@@ -162,6 +173,7 @@ final class Pilot: ObservableObject {
     func live() {
         reset()
         demo = false
+        room = .connection
         loading = true
         if !transient {
             do {
@@ -236,7 +248,9 @@ final class Pilot: ObservableObject {
             }
         }
         book.observeHardware(journal, at: time)
-        let alerts = gate.alerts(journal)
+        let alerts = gate.alerts(journal, mutedAt: book.muted) { [book, journal, time] change in
+            book.permitsFinding(change, in: journal, at: time)
+        }
         if !demo && !transient && notify && book.permitsNotifications(at: time) {
             for id in alerts {
                 let content = UNMutableNotificationContent()
@@ -250,6 +264,12 @@ final class Pilot: ObservableObject {
     }
     private func reset() {
         stop()
+        labID = nil
+        officeID = nil
+        checkStatus = nil
+        savedView = false
+        portFocus = "mac"
+        inspectingChange = false
         store = nil
         bookStore = nil
         book = Casebook()
@@ -363,8 +383,10 @@ final class Pilot: ObservableObject {
     }
     func mute() {
         guard let i = journal.records.firstIndex(where: { $0.id == selection }) else { return }
-        let until = journal.records[i].mutedUntil ?? .distantPast
-        journal.records[i].mutedUntil = until > time ? nil : time.addingTimeInterval(3600)
+        let record = journal.records[i]
+        let until = book.muted(record, at: time) ? nil : time.addingTimeInterval(3600)
+        if book.context?.environmentID == nil { journal.records[i].mutedUntil = until }
+        else { book.policy.deviceMutes[record.id.uuidString] = until }
         save()
     }
     func present(_ sheet: Dialog) {

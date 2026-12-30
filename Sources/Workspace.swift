@@ -3,9 +3,12 @@ import UserNotifications
 
 enum Workspace: String, CaseIterable, Identifiable {
     case devices = "Devices", network = "Network", security = "Security", places = "Environments", timeline = "Timeline"
+    case connection = "Connection", changes = "Changes"
     var id: String { rawValue }
     var symbol: String {
         switch self {
+        case .connection: return "point.3.connected.trianglepath.dotted"
+        case .changes: return "arrow.left.arrow.right"
         case .devices: return "laptopcomputer"
         case .network: return "network"
         case .security: return "shield.lefthalf.filled"
@@ -18,12 +21,7 @@ enum Workspace: String, CaseIterable, Identifiable {
 struct WorkspacePicker: View {
     @ObservedObject var app: Pilot
     var body: some View {
-        Menu {
-            ForEach(Workspace.allCases) { room in
-                Button { app.go(room) } label: { Label(room.rawValue, systemImage: room.symbol) }
-            }
-        } label: { Label(app.room.rawValue, systemImage: app.room.symbol).font(.headline) }
-        .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Switch workspace")
+        Text(app.room.rawValue).font(.headline)
     }
 }
 

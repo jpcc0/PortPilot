@@ -62,6 +62,10 @@ final class NetworkReview: ObservableObject {
     private let watch = NetworkWatch()
     private var refreshAgain = false
     private var sampleSecond = 10
+    var room = SampleRoom.desk
+    var scenario = Scenario.normal
+    var afterRefresh: (() -> Void)?
+    private var preferredRoute = true
     private let browser = LocalAds()
     private enum BaselineStorage { case temporary, file(URL), unreadable }
     private var storage: BaselineStorage = .temporary
@@ -109,6 +113,8 @@ final class NetworkReview: ObservableObject {
     func enter(demo: Bool, preferred: String?, persist: Bool) {
         leave()
         active = true
+        room = .desk
+        preferredRoute = preferred == nil
         sample = demo
         changed = false
         page = .map
@@ -152,6 +158,7 @@ final class NetworkReview: ObservableObject {
         session = UUID()
         timer?.invalidate()
         timer = nil
+        afterRefresh = nil
         active = false
         paused = false
         busy = false
@@ -202,7 +209,8 @@ final class NetworkReview: ObservableObject {
         }
         refresh()
     }
-    func select(_ name: String) {
+    func select(_ name: String, explicit: Bool = true) {
+        if explicit { preferredRoute = false }
         if selection != name {
             resetSources()
             selection = name
@@ -223,6 +231,9 @@ final class NetworkReview: ObservableObject {
                 guard let self = self, self.session == token else { return }
                 self.busy = false
                 defer {
+                    let callback = self.afterRefresh
+                    self.afterRefresh = nil
+                    callback?()
                     if self.refreshAgain {
                         self.refreshAgain = false
                         self.refresh()
@@ -240,9 +251,9 @@ final class NetworkReview: ObservableObject {
                 self.rows = list
                 self.observed = Date()
                 if let desired = self.desired, list.contains(where: { $0.id == desired }) {
-                    self.select(desired)
-                } else if self.selected == nil {
-                    self.select(list.first(where: { $0.primary })?.id ?? list.first?.id ?? "")
+                    self.select(desired, explicit: false)
+                } else if self.selected == nil || self.preferredRoute {
+                    self.select(list.first(where: { $0.primary })?.id ?? list.first?.id ?? "", explicit: false)
                 }
                 self.desired = nil
                 if let old = old, self.selected.map({ Self.sourceChanged(from: old, to: $0, map: self.inventory) }) ?? true {
@@ -259,24 +270,27 @@ final class NetworkReview: ObservableObject {
         guard active, sample else { return }
         pausedSample = nil
         if !initial { sampleSecond = max(30, sampleSecond + 5) }
+        scenario = choice
         changed = choice != .normal
         let all = choice == .suite
         var link = SampleNetwork.link(false)
         let other = SampleNetwork.link(true)
         if all || choice == .dns { link.dns = other.dns }
         if all || choice == .gateway { link.gateways = other.gateways }
-        if all || choice == .speed { link.media = other.media }
+        if all || choice == .speed || choice == .slowMove { link.media = other.media }
         rows = [TelemetrySample.decorate(link)]
         selection = "en8"
-        var map = SampleNetwork.map(all || choice == .port)
+        var map = SampleNetwork.map(all || choice == .port || choice == .slowMove)
         map.observed = ISO8601DateFormatter().string(from: clock)
         if let i = map.nodes.firstIndex(where: { $0.id == "gw" }) { map.nodes[i].ip = link.gateways.first }
         if choice == .vlan { map.links[0].vlan = "30" }
         if choice == .offline, let i = map.nodes.firstIndex(where: { $0.id == "ap" }) { map.nodes[i].availability = "Offline" }
-        inventory = map
+        if room == .lab { map.prepareLab(speed: link.media) }
+        inventory = room == .office ? nil : map
         focus = choice == .offline ? "ap" : "access"
         ads = [LocalAd(name: "Archive NAS", kind: "File sharing", ip: "192.0.2.100")]
         if !all && choice != .service { ads.append(LocalAd(name: "Print station", kind: "Printer", ip: "192.0.2.50")) }
+        if room == .office { ads = [] }
         adText = "Simulated advertisements"
         servicesDate = clock
         comparable = true
@@ -405,8 +419,8 @@ final class NetworkReview: ObservableObject {
     }
     @discardableResult
     func acceptController(_ map: PortMap, anchor: String) -> Bool {
-        guard active, !sample, !stale, let local = selected, local.anchor == anchor, map.matches(local),
-              let data = try? JSONEncoder().encode(map), let valid = try? PortMap.decode(data) else { return false }
+        guard active, !sample, !stale, let local = selected, local.anchor == anchor, map.matches(local) else { return false }
+        let valid = map
         generation = UUID()
         let previousFocus = focus
         let preserve = valid.scope != nil && valid.scope == inventory?.scope && valid.node(previousFocus) != nil

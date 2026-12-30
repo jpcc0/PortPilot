@@ -35,7 +35,7 @@ struct PlaceRoom: View {
                 Spacer()
                 Text(network.selected?.id ?? "Hardware only").monospaced().foregroundColor(.secondary)
                 Button { prepare() } label: { Label("Save environment", systemImage: "plus") }.keyboardShortcut("s")
-            }.padding(.leading, 82).padding(.trailing, 18).frame(height: 52).background(surface)
+            }.padding(.leading, 18).padding(.trailing, 18).frame(height: 52).background(surface)
             Divider()
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -46,7 +46,7 @@ struct PlaceRoom: View {
                             Text(app.stamp(place.date)).font(.caption).foregroundColor(.secondary)
                         }.padding(.vertical, 5).tag(place.id)
                     }.listStyle(.sidebar)
-                }.frame(width: 222).background(surface)
+                }.frame(width: 184).background(surface)
                 Divider()
                 if let item = current {
                     ScrollView { detail(item).padding(23).frame(maxWidth: .infinity, alignment: .leading) }
@@ -102,7 +102,7 @@ struct PlaceRoom: View {
         let match = item.reasons(network.current, live: app.journal.live)
         return VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text(item.name).font(.title2.bold())
+                Text(item.name).font(.headline).lineLimit(2)
                 Spacer()
                 if item.id != app.activePlace?.id || network.baselineID != nil {
                     Button("Use this version") { app.activate(item) }
