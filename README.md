@@ -8,10 +8,10 @@ See which connection your Mac is using, follow it through a dock or switch, and 
 
 ## Run it on your Mac
 
-This is the **1.3.0 review branch** for Apple Silicon. It targets macOS 13 and later. Local verification used macOS 26.5. With [Apple Command Line Tools](https://developer.apple.com/xcode/resources/) installed, run the following in Terminal.
+**PortPilot 1.3.0** runs on Apple Silicon Macs with macOS 13 or later. Local verification used macOS 26.5. With [Apple Command Line Tools](https://developer.apple.com/xcode/resources/) installed, run the following in Terminal.
 
 ```sh
-git clone --branch codex/portpilot-connection https://github.com/jpcc0/PortPilot.git
+git clone https://github.com/jpcc0/PortPilot.git
 cd PortPilot
 ./scripts/setup
 ```

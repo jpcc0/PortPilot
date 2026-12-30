@@ -17,7 +17,7 @@ Use the [release verification checklist](docs/verification.md) for repeatable te
 - [x] Connect Security, Environments, Timeline and incident exports to the same sample and live observations.
 - [x] Exercise the synthetic lab, native interaction paths, installer and release ZIP.
 
-## Connection review branch
+## PortPilot 1.3.0
 
 - [x] Reproduce the reference selection, comparison and recovery bugs against 1.2 before changing behavior.
 - [x] Keep environments, sessions, source scopes and dated reports separate. Exercise migration, late reads, failed writes, deletion and recovery.
@@ -27,4 +27,4 @@ Use the [release verification checklist](docs/verification.md) for repeatable te
 - [x] Verify the original handoff, redacted incident reports and opt-in replay.
 - [x] Exercise local installation safeguards with a disposable home directory.
 
-Use [the verification checklist](docs/verification.md) for current build commands, physical test cases and manual accessibility checks. This branch is for review. A release requires a separate distribution decision.
+Use [the verification checklist](docs/verification.md) for current build commands, physical test cases and manual accessibility checks. Publishing a release requires a separate distribution decision.
