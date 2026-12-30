@@ -188,6 +188,7 @@ final class ProviderReader {
         case .aruba: try await aruba()
         case .proxmox: try await proxmox()
         case .tailscale: try await tailscale()
+        case .kubernetes: try await kubernetes()
         }
         try Task.checkCancellation()
         return result
@@ -295,7 +296,7 @@ extension ProviderInventory {
         let preferred = requested?.id ?? (map.entry == "mac" ? first : map.entry)
         let id = map.node(preferred) == nil ? "mac" : preferred
         let edges = map.links(at: id)
-        let virtual = kind == .tailscale || kind == .proxmox ||
+        let virtual = kind == .tailscale || kind == .proxmox || kind == .kubernetes ||
             (!edges.isEmpty && edges.allSatisfy { $0.evidence == "logical" })
         return Target(id: id, logical: requested?.logical ?? virtual)
     }

@@ -26,7 +26,8 @@ private final class ProviderFixture {
             precondition(url.absoluteString == self.profile.origin + suffix)
             precondition(url.user == nil && url.password == nil && !url.absoluteString.contains(Self.key))
             precondition(request.httpMethod == "GET" && request.httpBody == nil && !request.httpShouldHandleCookies)
-            precondition(request.value(forHTTPHeaderField: "Accept") == "application/json")
+            let accept = self.profile.kind == .kubernetes ? "application/json;as=Table;g=meta.k8s.io;v=v1" : "application/json"
+            precondition(request.value(forHTTPHeaderField: "Accept") == accept)
             let auth = request.value(forHTTPHeaderField: "Authorization")
             switch self.profile.kind {
             case .unifi:
@@ -328,6 +329,73 @@ private func checkProviderSystems() async throws {
     precondition(tail.logical == true && tail.id == tailnet.devices[0].id)
 }
 
+private func checkKubernetes() async throws {
+    let nodePath = "/api/v1/nodes?includeObject=Metadata&limit=100"
+    let next = "/api/v1/nodes?continue=T_2-z&includeObject=Metadata&limit=100"
+    let podsPath = "/api/v1/namespaces/lab/pods?includeObject=Metadata&limit=100"
+    let first = """
+    {"kind":"Table","apiVersion":"meta.k8s.io/v1","metadata":{"resourceVersion":"7","continue":"T_2-z","remainingItemCount":1},
+     "columnDefinitions":[{"name":"Name"},{"name":"Status"}],"rows":[
+      {"cells":["pi-1","Ready,SchedulingDisabled"],"object":{"kind":"PartialObjectMetadata","metadata":{"name":"pi-1","uid":"n1"}}}]}
+    """
+    let second = """
+    {"kind":"Table","apiVersion":"meta.k8s.io/v1","metadata":{"resourceVersion":"7"},
+     "columnDefinitions":[{"name":"Status"},{"name":"Name"}],"rows":[
+      {"cells":["NotReady","pi-2"],"object":{"kind":"PartialObjectMetadata","metadata":{"name":"pi-2","uid":"n2"}}}]}
+    """
+    let pods = """
+    {"kind":"Table","apiVersion":"meta.k8s.io/v1","metadata":{"resourceVersion":"9"},
+     "columnDefinitions":[{"name":"Name"},{"name":"Ready"},{"name":"Status"},{"name":"Node"}],"rows":[
+      {"cells":["printer","1/1","Running","pi-1"],"object":{"kind":"PartialObjectMetadata","metadata":{
+        "name":"printer","uid":"p1","namespace":"lab","annotations":{"hidden":"discard-this"}}}},
+      {"cells":["worker","0/1","Pending","<none>"],"object":{"kind":"PartialObjectMetadata","metadata":{
+        "name":"worker","uid":"p2","namespace":"lab"}}}]}
+    """
+    let fixture = try ProviderFixture(.kubernetes, scope: "lab", steps: [(nodePath, first), (next, second), (podsPath, pods)])
+    let inventory = try await fixture.read()
+    precondition(inventory.devices.map(\.availability) == ["Ready", "Not ready", "Running", "Pending"])
+    precondition(inventory.links.count == 1 && inventory.links[0].evidence == "logical")
+    precondition(inventory.links[0].a == inventory.devices[0].id && inventory.links[0].b == inventory.devices[2].id)
+    let map = try inventory.map(on: SampleNetwork.link(false), confirmClient: false)
+    let serialized = String(decoding: try JSONEncoder().encode(map), as: UTF8.self)
+    precondition(!serialized.contains("discard-this") && !serialized.contains("T_2-z") && map.attachment == nil)
+    for name in ["", "Lab", "-lab", "lab.test", "lab-", "lab/path", String(repeating: "a", count: 64)] {
+        precondition((try? ProviderFixture(.kubernetes, scope: name, steps: [])) == nil)
+    }
+    for invalid in [first.replacingOccurrences(of: "T_2-z", with: "https://other.example"),
+                    first.replacingOccurrences(of: "T_2-z", with: ""), "{}", #"{"kind":"NodeList","items":[]}"#] {
+        do {
+            _ = try await ProviderFixture(.kubernetes, scope: "lab", steps: [(nodePath, invalid)]).read()
+            preconditionFailure("Incomplete or malformed node table")
+        } catch ProviderIssue.format {}
+    }
+    for invalid in [pods.replacingOccurrences(of: "lab", with: "other"),
+                    pods.replacingOccurrences(of: "PartialObjectMetadata", with: "Pod"),
+                    pods.replacingOccurrences(of: "p1", with: "p2")] {
+        do {
+            _ = try await ProviderFixture(.kubernetes, scope: "lab", steps: [(nodePath, second), (podsPath, invalid)]).read()
+            preconditionFailure("Wrong namespace, duplicate UID or unsafe payload")
+        } catch ProviderIssue.format {}
+    }
+    do {
+        _ = try await ProviderReader(fixture.credential) { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 403, httpVersion: nil, headerFields: nil)!, Data())
+        }.read()
+        preconditionFailure("Namespace access refused")
+    } catch ProviderIssue.http(403) {}
+
+    let task = Task {
+        try await ProviderReader(fixture.credential) { request in
+            withUnsafeCurrentTask { $0?.cancel() }
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                           headerFields: ["Content-Type": "application/json"])!
+            return (response, Data(first.utf8))
+        }.read()
+    }
+    do { _ = try await task.value; preconditionFailure("Canceled read must not fetch the next page") }
+    catch is CancellationError {}
+}
+
 private func checkProviderFailures() async throws {
     let base = "/api/v2/tailnet/-/devices"
     for payload in ["{}", "<html>", #"{"devices":[{}]}"#, #"{"devices":[{"id":"a"},{"id":"a"}]}"#] {
@@ -389,10 +457,11 @@ func testProviders() throws {
             try await checkProviderControllers()
             try await checkProviderMeraki()
             try await checkProviderSystems()
+            try await checkKubernetes()
             try await checkProviderFailures()
         } catch { run.failure = error }
     }
     precondition(run.done.wait(timeout: .now() + 30) == .success)
     if let error = run.failure { throw error }
-    print("PASS seven offline provider fixtures, read-only destinations, pagination, evidence and explicit Mac matching")
+    print("PASS eight offline provider fixtures, read-only destinations, pagination, evidence and explicit Mac matching")
 }

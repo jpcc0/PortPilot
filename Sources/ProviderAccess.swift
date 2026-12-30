@@ -10,6 +10,7 @@ enum ProviderKind: String, Codable, CaseIterable {
     case aruba = "Aruba Central"
     case proxmox = "Proxmox VE"
     case tailscale = "Tailscale"
+    case kubernetes = "Kubernetes / K3s"
 }
 
 enum ProviderIssue: Error, Equatable {
@@ -30,6 +31,8 @@ enum ProviderIssue: Error, Equatable {
         case .transport: return "Could not read the controller. Check the HTTPS destination, certificate trust and connection."
         case .http(300...399): return "Redirect blocked. Use the controller’s direct HTTPS origin."
         case .http(401), .http(403): return "Access denied. Check the read-only permissions and credential expiry."
+        case .http(406): return "The server cannot return the requested summary. Check the API version."
+        case .http(410): return "This page expired. Read the inventory again to start a fresh snapshot."
         case .http(429): return "Rate limit reached. Wait before requesting another snapshot."
         case .http(let status): return "The controller returned HTTP \(status). Check the API version and profile scope."
         }
@@ -64,6 +67,7 @@ struct ProviderProfile: Codable, Equatable {
         self.kind = kind
         switch kind {
         case .meraki: origin = "https://api.meraki.com"
+        case .kubernetes: origin = ""; scope = "default"
         case .tailscale: origin = "https://api.tailscale.com"
         default: origin = ""
         }
@@ -125,6 +129,11 @@ struct ProviderProfile: Codable, Equatable {
             }
         case .aruba:
             guard detail.isEmpty || Self.identifier(detail) else { throw ProviderIssue.scope }
+        case .kubernetes:
+            guard (1...63).contains(scope.utf8.count), !scope.hasPrefix("-"), !scope.hasSuffix("-"),
+                  scope.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }) else {
+                throw ProviderIssue.scope
+            }
         case .tailscale: break
         }
         parts.path = ""
@@ -164,7 +173,8 @@ struct ProviderCredential: Codable, CustomStringConvertible, CustomDebugStringCo
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
         request.httpMethod = "GET"
         request.httpShouldHandleCookies = false
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(profile.kind == .kubernetes ? ProviderReader.tableType : "application/json",
+                         forHTTPHeaderField: "Accept")
         let value: String
         switch profile.kind {
         case .unifi:

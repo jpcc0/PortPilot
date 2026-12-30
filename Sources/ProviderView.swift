@@ -9,6 +9,7 @@ private extension ProviderKind {
         case .omada: return "Omada Open API • Site devices and clients. Use the interface access origin and an existing credential."
         case .aruba: return "Classic Central • Switches and connected wired clients. Include a switch serial for port details."
         case .proxmox: return "Proxmox VE • Cluster nodes, virtual machines and containers. Use an audit-only API token."
+        case .kubernetes: return "Use a token with list access to nodes and pods in one namespace. Check setup reads both tables once."
         case .tailscale: return "Tailscale API • Devices in the token’s tailnet. Use a devices:core:read access token."
         }
     }
@@ -27,6 +28,7 @@ private extension ProviderKind {
         case .omada: return "https://controller.example.com:8043"
         case .aruba: return "https://eu-apigw.central.arubanetworks.com"
         case .proxmox: return "https://cluster.example.com:8006"
+        case .kubernetes: return "https://cluster.example.com:6443"
         default: return "https://controller.example.com"
         }
     }
@@ -219,6 +221,7 @@ struct ProviderView: View {
                     }
                 case .mikrotik: input("Username") { TextField("REST reader", text: $profile.scope) }
                 case .proxmox: input("Token ID") { TextField("user@realm!token", text: $profile.scope) }
+                case .kubernetes: input("Namespace") { TextField("default", text: $profile.scope) }
                 case .tailscale: EmptyView()
                 }
                 input(kind == .omada && profile.omadaAPIKey ? "API key" : kind.credentialLabel) {
@@ -249,7 +252,7 @@ struct ProviderView: View {
                 ProgressView().controlSize(.small)
                 if reading { Button("Cancel") { operation?.cancel() } }
             } else {
-                Button { fetch() } label: { Label("Read inventory", systemImage: "arrow.down.circle") }
+                Button { fetch() } label: { Label(kind == .kubernetes ? "Check setup and read" : "Read inventory", systemImage: "arrow.down.circle") }
                     .buttonStyle(.borderedProminent).disabled(!ready || unavailable)
             }
             Text(unavailable ? "Select an active interface to read inventory." :
