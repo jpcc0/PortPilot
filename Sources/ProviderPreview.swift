@@ -17,17 +17,19 @@ struct ProviderPreview: View {
     @ObservedObject var position: ProviderPosition
     let close: (() -> Void)?
     let applied: Bool?
+    let detail: ((String) -> Void)?
     let link: LinkState?
     let open: (Bool, ProviderInventory.Target?) -> Void
     @State private var confirm: Bool
 
     init(inventory: ProviderInventory, position: ProviderPosition, link: LinkState?, confirmed: Bool = false,
          current: Bool = false, close: (() -> Void)? = nil,
-         open: @escaping (Bool, ProviderInventory.Target?) -> Void) {
+         detail: ((String) -> Void)? = nil, open: @escaping (Bool, ProviderInventory.Target?) -> Void) {
         self.inventory = inventory
         self.position = position
         self.link = link
         self.close = close
+        self.detail = detail
         applied = current ? confirmed : nil
         self.open = open
         _confirm = State(initialValue: confirmed)
@@ -63,7 +65,7 @@ struct ProviderPreview: View {
                 let vlan = device.vlan.map { "VLAN " + $0 }
                 let seen = inventory.lastSeen[device.id].map { "Last seen " + $0 }
                 let role = ["vm": "Virtual machine", "ap": "Access point", "proxmox": "Host"][device.role] ?? device.role
-                let fields = [role, device.vendor, device.model, device.firmware, vlan, device.availability, device.advisory, seen]
+                let fields = [role, device.area, device.vendor, device.model, device.firmware, vlan, device.availability, device.advisory, seen]
                 return Row(title: device.name, detail: fields.compactMap { $0 }.joined(separator: " · "), side: device.ip ?? "", target: .init(id: device.id))
             }
         }
@@ -75,8 +77,11 @@ struct ProviderPreview: View {
         VStack(alignment: .leading, spacing: 11) {
             if let link = link {
                 HStack {
-                    Text("Snapshot · " + inventory.observed.formatted(date: .omitted, time: .standard))
-                        .font(.headline)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(inventory.provider ?? "Snapshot").lineLimit(1).font(.headline)
+                        Text(inventory.observed.formatted(date: .abbreviated, time: .standard))
+                            .monospacedDigit().foregroundColor(.secondary).font(.caption)
+                    }
                     Spacer()
                     if let close = close {
                         Button("Close preview", action: close)
@@ -95,7 +100,7 @@ struct ProviderPreview: View {
                 }
                 Text(link.addresses.isEmpty ? "Choose a link with an address to open a map." :
                      (applied == confirm ? "This map is already open. Show selects a device without reading the controller again." :
-                      "Opening the map or choosing Show replaces the current map and saves evidence in the local incident journal as plain text."))
+                      "Opening or showing a result saves this source in local history. A partial inventory cannot confirm a removal."))
                     .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 Label("Simulated inventory", systemImage: "play.rectangle").font(.headline)
@@ -141,6 +146,11 @@ struct ProviderPreview: View {
                         Text(item.title).fontWeight(.medium).lineLimit(2)
                         Spacer()
                         Text(item.side).font(.system(.callout, design: .monospaced)).foregroundColor(.secondary)
+                        if tab == 0, let detail, inventory.adopted.contains(item.target.id) {
+                            Button("Read ports") { detail(item.target.id) }.buttonStyle(.link)
+                                .help("Refresh this site and request details for this device only")
+                                .accessibilityLabel("Read ports for " + item.title)
+                        }
                         Button { open(confirm, item.target) } label: { Label("Show", systemImage: "arrow.right.circle") }
                             .buttonStyle(.link).disabled(link?.addresses.isEmpty == true)
                             .help("Open the map in Topology and select " + item.title)

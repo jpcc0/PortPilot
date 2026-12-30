@@ -3,7 +3,7 @@ import SwiftUI
 private extension ProviderKind {
     var instructions: String {
         switch self {
-        case .unifi: return "UniFi OS console • Site devices, clients and the first eight devices’ ports and uplinks."
+        case .unifi: return "UniFi OS console • Site devices and clients. Choose a switch in the results to read its ports."
         case .meraki: return "Dashboard • Network devices and recent clients. Include a switch serial for ports, LLDP, PoE and traffic."
         case .mikrotik: return "RouterOS 7 • Ethernet, bridge PVIDs, PoE and available LLDP reports. Use a dedicated REST reader."
         case .omada: return "Omada Open API • Site devices and clients. Use the interface access origin and an existing credential."
@@ -40,6 +40,7 @@ final class ProviderPreviewStore: ObservableObject {
         let anchor: String
         let status: String
         let inventory: ProviderInventory
+        var sessionID: UUID?
         var applied: PortMap?
         var confirmed = false
     }
@@ -64,6 +65,7 @@ struct ProviderView: View {
         _profile = State(initialValue: ProviderProfile(preview.snapshot?.kind ?? .unifi))
     }
     @State private var saved: ProviderProfile?
+    @State private var names: [String] = []
     @State private var secret = ""
     @State private var errorText = ""
     @State private var operation: Task<Void, Never>?
@@ -74,13 +76,14 @@ struct ProviderView: View {
     @State private var editing = true
 
     private var kind: ProviderKind { profile.kind }
+    private var profileName: String { profile.label ?? "Original profile" }
     private var ready: Bool { saved == profile && secret.isEmpty }
     private var unavailable: Bool { network.stale || network.selected == nil || network.sample }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             HStack {
-                Text("Controller inventory").font(.title2.bold())
+                Label("Sources", systemImage: "externaldrive.connected.to.line.below").font(.headline)
                 Spacer()
                 if !network.sample {
                     Picker("Provider", selection: Binding(get: { kind }, set: { value in
@@ -88,7 +91,7 @@ struct ProviderView: View {
                         profile = ProviderProfile(value)
                     })) {
                         ForEach(ProviderKind.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
-                    }.labelsHidden().frame(width: 180).disabled(operation != nil)
+                    }.labelsHidden().frame(width: 194).disabled(operation != nil)
                 }
             }
             if network.sample {
@@ -100,12 +103,21 @@ struct ProviderView: View {
                     }
                 }
             } else if let item = preview.snapshot, item.kind == kind, let link = network.selected,
+                      item.sessionID == network.sessionID,
                       link.anchor == item.anchor, link.status == item.status, !unavailable {
                 let current = item.applied != nil && network.inventory == item.applied
-                ProviderPreview(inventory: item.inventory, position: preview.position, link: link, confirmed: item.confirmed,
-                                current: current, close: { preview.clear(); errorText = "" }) { confirm, target in
-                    open(item, link: link, confirm: confirm, target: target)
+                if reading {
+                    HStack {
+                        ProgressView().controlSize(.small)
+                        Text("Reading inventory…")
+                        Button("Cancel") { operation?.cancel() }
+                    }
                 }
+                ProviderPreview(inventory: item.inventory, position: preview.position, link: link, confirmed: item.confirmed,
+                                current: current, close: { preview.clear(); errorText = "" },
+                                detail: { id in readPorts(id, from: item) }) { confirm, target in
+                    open(item, link: link, confirm: confirm, target: target)
+                }.disabled(operation != nil)
             } else {
                 Text(kind.instructions).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                 setup.disabled(operation != nil)
@@ -123,6 +135,8 @@ struct ProviderView: View {
         }
         .onChange(of: network.selected?.anchor) { _ in reset() }
         .onChange(of: network.selected?.status) { _ in reset() }
+        .onChange(of: network.sessionID) { _ in reset() }
+        .onChange(of: network.environmentID) { _ in reset() }
         .onChange(of: network.sample) { _ in reset() }
         .onChange(of: network.stale) { if $0 { reset() } }
         .onDisappear { reset(keepingPreview: true) }
@@ -130,9 +144,9 @@ struct ProviderView: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { save() }
         } message: {
-            Text("This replaces any saved \(kind.rawValue) profile on this Mac. No request will be sent.")
+            Text("Save “\(profileName)” for \(profile.origin)? This replaces only that profile and starts a new comparison history. No request will be sent.")
         }
-        .alert("Forget \(kind.rawValue)?", isPresented: $confirmForget) {
+        .alert("Forget “\(profileName)”?", isPresented: $confirmForget) {
             Button("Cancel", role: .cancel) {}
             Button("Forget", role: .destructive) { forget() }
         } message: {
@@ -143,14 +157,25 @@ struct ProviderView: View {
     private var setup: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label(ready ? "Profile in Keychain" : "Read-only profile", systemImage: ready ? "lock.fill" : "key")
-                    .font(.headline)
+                Label(ready ? profileName : "Read-only profile", systemImage: ready ? "lock.fill" : "key")
+                    .font(.headline).lineLimit(1).truncationMode(.middle)
                 Spacer()
                 if ready {
                     Button(editing ? "Done" : "Edit") { editing.toggle() }.buttonStyle(.link)
                     Button("Forget…") { confirmForget = true }.buttonStyle(.link)
+                    Button("New") { reset(); profile = ProviderProfile(kind) }.buttonStyle(.link)
+                }
+                if names.isEmpty {
+                    Button("Find saved profiles") { listProfiles() }.buttonStyle(.link)
+                        .help("List profile names from Keychain for this provider")
                 } else {
-                    Button("Load from Keychain") { load() }.buttonStyle(.link)
+                    Menu("Load profile") {
+                        ForEach(names, id: \.self) { label in
+                            Button(label.isEmpty ? "Original profile (1.2)" : label) { load(label) }
+                        }
+                        Divider()
+                        Button("Refresh names") { listProfiles() }
+                    }.fixedSize()
                 }
             }
             if !editing && ready {
@@ -158,6 +183,12 @@ struct ProviderView: View {
                     .font(.system(.callout, design: .monospaced)).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
+                input("Profile name") {
+                    TextField("Office · up to 50 characters", text: Binding(
+                        get: { profile.label ?? "" },
+                        set: { profile.label = $0.isEmpty ? nil : $0 }
+                    ))
+                }
                 input("HTTPS origin") {
                     if kind == .meraki {
                         Picker("Regional API", selection: $profile.origin) {
@@ -192,7 +223,8 @@ struct ProviderView: View {
                 }
                 input(kind == .omada && profile.omadaAPIKey ? "API key" : kind.credentialLabel) {
                     SecureField(ready ? "Saved in Keychain" : "Read-only credential", text: $secret)
-                    Button("Save to Keychain…") { confirmSave = true }.disabled(secret.isEmpty)
+                    Button("Save to Keychain…") { confirmSave = true }
+                        .disabled(secret.isEmpty || profile.label == nil)
                 }
             }
         }
@@ -220,7 +252,8 @@ struct ProviderView: View {
                 Button { fetch() } label: { Label("Read inventory", systemImage: "arrow.down.circle") }
                     .buttonStyle(.borderedProminent).disabled(!ready || unavailable)
             }
-            Text("Use only with authorization. Requests run on demand, with no automatic refresh.")
+            Text(unavailable ? "Select an active interface to read inventory." :
+                     "Only read sources you’re authorized to use. Each request runs once.")
                 .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -233,20 +266,26 @@ struct ProviderView: View {
 
     private func open(_ item: ProviderPreviewStore.Snapshot, link: LinkState, confirm: Bool,
                       target: ProviderInventory.Target?) {
-        guard !unavailable, network.selected?.anchor == item.anchor, network.selected?.status == item.status else {
+        guard !unavailable, item.sessionID == network.sessionID, network.selected?.anchor == item.anchor, network.selected?.status == item.status else {
             reset()
             return
         }
-        do {
-            let map = try item.inventory.map(on: link, confirmClient: confirm)
+        run(keepingPreview: true) {
+            let map: PortMap
+            do {
+                map = try await item.inventory.validatedMap(on: link, confirmClient: confirm)
+            } catch {
+                throw ProviderIssue.format
+            }
+            try Task.checkCancellation()
+            guard !unavailable, item.sessionID == network.sessionID, network.selected?.anchor == item.anchor,
+                  network.selected?.status == item.status else { throw ProviderIssue.changed }
             if network.inventory != map {
                 guard network.acceptController(map, anchor: item.anchor) else { throw ProviderIssue.changed }
             }
             preview.snapshot?.confirmed = confirm
             preview.snapshot?.applied = map
             show(item.inventory.destination(in: map, kind: item.kind, requested: target))
-        } catch {
-            errorText = "Could not open this snapshot. Check its limits and the selected interface."
         }
     }
 
@@ -256,16 +295,17 @@ struct ProviderView: View {
         operation = nil
         reading = false
         if !keepingPreview { preview.clear() }
+        names = []
         secret = ""
         saved = nil
         errorText = ""
         editing = true
     }
 
-    private func run(_ work: @escaping @MainActor () async throws -> Void) {
+    private func run(keepingPreview: Bool = false, _ work: @escaping @MainActor () async throws -> Void) {
         guard operation == nil, !network.sample else { return }
         errorText = ""
-        preview.clear()
+        if !keepingPreview { preview.clear() }
         let id = UUID()
         requestID = id
         operation = Task { @MainActor in
@@ -283,10 +323,19 @@ struct ProviderView: View {
         }
     }
 
-    private func load() {
+    private func listProfiles() {
         let type = kind
         run {
-            let credential = try await ProviderKeychain.load(type)
+            let items = try await ProviderKeychain.labels(type)
+            try Task.checkCancellation()
+            names = items
+        }
+    }
+
+    private func load(_ label: String) {
+        let type = kind
+        run {
+            let credential = try await ProviderKeychain.load(type, label: label.isEmpty ? nil : label)
             try Task.checkCancellation()
             _ = try credential.profile.validated()
             saved = credential.profile
@@ -298,10 +347,14 @@ struct ProviderView: View {
 
     private func save() {
         run {
-            let credential = try ProviderCredential(profile: profile, secret: secret)
+            var next = profile
+            next.revision = UUID()
+            let credential = try ProviderCredential(profile: next, secret: secret)
             try await ProviderKeychain.save(credential)
             try Task.checkCancellation()
-            saved = profile
+            saved = next
+            profile = next
+            names = []
             secret = ""
             editing = false
         }
@@ -310,8 +363,9 @@ struct ProviderView: View {
     private func forget() {
         let type = kind
         run {
-            try await ProviderKeychain.forget(type)
+            try await ProviderKeychain.forget(type, label: profile.label)
             try Task.checkCancellation()
+            names = []
             saved = nil
             secret = ""
             profile = ProviderProfile(type)
@@ -319,14 +373,31 @@ struct ProviderView: View {
         }
     }
 
+    private func readPorts(_ id: String, from item: ProviderPreviewStore.Snapshot) {
+        guard !unavailable, item.kind == .unifi, item.sessionID == network.sessionID,
+              item.anchor == network.selected?.anchor else { return }
+        reading = true
+        run(keepingPreview: true) {
+            let data = try await ProviderReader.fetchUniFi(id, from: item.inventory)
+            try Task.checkCancellation()
+            guard !unavailable, item.sessionID == network.sessionID, item.anchor == network.selected?.anchor,
+                  item.status == network.selected?.status else { throw ProviderIssue.changed }
+            preview.position.reset()
+            if !data.ports.isEmpty { preview.position.tab = 1 }
+            preview.snapshot = .init(kind: .unifi, anchor: item.anchor, status: item.status,
+                                     inventory: data, sessionID: item.sessionID)
+        }
+    }
+
     private func fetch() {
         guard ready, !unavailable, let link = network.selected else { return }
         reading = true
+        let session = network.sessionID
         run {
             let data = try await ProviderReader.fetch(profile)
             try Task.checkCancellation()
-            guard network.selected?.anchor == link.anchor, !unavailable else { throw ProviderIssue.changed }
-            preview.snapshot = .init(kind: kind, anchor: link.anchor, status: link.status, inventory: data)
+            guard network.selected?.anchor == link.anchor, session == network.sessionID, !unavailable else { throw ProviderIssue.changed }
+            preview.snapshot = .init(kind: kind, anchor: link.anchor, status: link.status, inventory: data, sessionID: session)
             editing = false
         }
     }

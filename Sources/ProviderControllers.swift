@@ -1,17 +1,18 @@
 import Foundation
 
 extension ProviderReader {
-    func unifi() async throws {
+    func unifi(selection: String?) async throws {
         let base = ["proxy", "network", "integration", "v1", "sites", profile.scope]
         let devices = try await pages(base + ["devices"], field: "data")
         let clients = try await pages(base + ["clients"], field: "data")
         var inventory = [String: String]()
         for row in devices {
             guard let key = row.exact("id"), ProviderProfile.identifier(key) else { throw ProviderIssue.format }
-            let features = row["features"] as? [String] ?? []
-            let role = features.contains("accessPoint") ? "access point" : features.contains("switching") ? "switch" : "device"
+            let features = (row["features"] as? [String] ?? []).map { $0.lowercased().replacingOccurrences(of: "_", with: "") }
+            let role = features.contains("accesspoint") ? "access point" : features.contains("switching") ? "switch" : "device"
             let unit = id("device", key)
             inventory[key] = unit
+            result.adopted.insert(unit)
             try add(.init(id: unit, name: row.field("name") ?? row.field("model") ?? "UniFi device", role: role,
                           ip: row.field("ipAddress"), vendor: "Ubiquiti", model: row.field("model"),
                           firmware: row.field("firmwareVersion"), availability: row.field("state"),
@@ -22,17 +23,19 @@ extension ProviderReader {
             try add(.init(id: id("client", key), name: row.field("name") ?? "UniFi client",
                           role: row.field("type") ?? "client", ip: row.field("ipAddress")))
         }
-        for row in devices.prefix(8) {
-            guard let key = row.exact("id"), let unit = inventory[key],
-                  let detail = try await get(base + ["devices", key]) as? ProviderRow, detail.exact("id") == key else {
+        if let unit = selection {
+            // Revalidate membership against this read before constructing one detail URL.
+            guard let key = inventory.first(where: { $0.value == unit })?.key else { throw ProviderIssue.changed }
+            guard let detail = try await get(base + ["devices", key]) as? ProviderRow, detail.exact("id") == key else {
                 throw ProviderIssue.format
             }
             if let uplink = detail["uplink"] as? ProviderRow, let parent = uplink.exact("deviceId"),
                let hub = inventory[parent] {
                 try connect(unit, "Uplink", hub, "Parent", evidence: "logical")
             }
-            let interfaces = detail["interfaces"] as? ProviderRow
-            for item in interfaces?["ports"] as? [ProviderRow] ?? [] {
+            guard let interfaces = detail["interfaces"] as? ProviderRow else { throw ProviderIssue.format }
+            let ports = try interfaces["ports"] == nil ? [] : interfaces.rows("ports")
+            for item in ports {
                 guard let number = item.exact("idx") else { throw ProviderIssue.format }
                 let poe = item["poe"] as? ProviderRow
                 let power = poe?.field("state") ?? poe?.flag("enabled").map { $0 ? "Enabled" : "Disabled" }
@@ -41,7 +44,11 @@ extension ProviderReader {
             }
         }
         result.notes.append("UniFi parent IDs are logical. A connected client or active port alone does not establish an assignment.")
-        if devices.count > 8 { result.notes.append("Port and parent details cover the first eight adopted devices.") }
+        if let selection, let name = result.devices.first(where: { $0.id == selection })?.name {
+            result.notes.append("Reported ports for " + name + " · " + String(result.ports.count))
+        } else {
+            result.notes.append("Choose Read ports beside an adopted device to request its details.")
+        }
     }
 
     func omada() async throws {

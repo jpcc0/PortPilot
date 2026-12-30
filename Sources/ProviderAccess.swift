@@ -23,7 +23,7 @@ enum ProviderIssue: Error, Equatable {
         case .scope: return "Check the required account, site or network identifiers. Enter only the identifiers."
         case .key: return "Enter the read-only credential without the authorization header or line breaks."
         case .keychain: return "Keychain unavailable. Unlock your login keychain and try again."
-        case .missing: return "No saved profile for this provider. Enter the details and save to Keychain first."
+        case .missing: return "No saved profiles for this provider. Enter a profile name and save to Keychain first."
         case .changed: return "The saved profile changed. Load it again and check the destination."
         case .limit: return "This inventory exceeds the safety limit. Use a smaller scope or a filtered map export."
         case .format: return "Unexpected inventory format. Check the API version and profile scope."
@@ -183,15 +183,40 @@ struct ProviderCredential: Codable, CustomStringConvertible, CustomDebugStringCo
 
 enum ProviderKeychain {
     // The secret and its exact destination live in one non-syncing Keychain item.
-    private static func item(_ kind: ProviderKind) -> [String: Any] {
+    private static func item(_ kind: ProviderKind, label: String?) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "com.jpcc0.PortPilot.inventory.v1",
-         kSecAttrAccount as String: kind.rawValue,
+         kSecAttrAccount as String: kind.rawValue + (label.map { "/" + $0 } ?? ""),
          kSecAttrSynchronizable as String: false]
     }
 
+    // Empty means the original per-provider account from 1.2. Fetch names only
+    // on request, without reading passwords or contacting an endpoint.
+    static func labels(_ kind: ProviderKind) async throws -> [String] {
+        try Task.checkCancellation()
+        var query = item(kind, label: nil)
+        query[kSecAttrAccount as String] = nil
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        var ref: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &ref)
+        if status == errSecItemNotFound { throw ProviderIssue.missing }
+        guard status == errSecSuccess, let values = ref as? [[String: Any]] else { throw ProviderIssue.keychain }
+        let names = values.compactMap { row -> String? in
+            guard let account = row[kSecAttrAccount as String] as? String else { return nil }
+            if account == kind.rawValue { return "" }
+            let prefix = kind.rawValue + "/"
+            guard account.hasPrefix(prefix) else { return nil }
+            let label = String(account.dropFirst(prefix.count))
+            guard !label.isEmpty, label.count <= 50, label == clean(label) else { return nil }
+            return label
+        }.sorted()
+        guard !names.isEmpty else { throw ProviderIssue.missing }
+        return names
+    }
+
     static func save(_ credential: ProviderCredential) async throws {
-        let selector = item(credential.profile.kind)
+        let selector = item(credential.profile.kind, label: credential.profile.label)
         try Task.checkCancellation()
         let data = try JSONEncoder().encode(credential)
         var add = selector
@@ -204,9 +229,9 @@ enum ProviderKeychain {
         guard status == errSecSuccess else { throw ProviderIssue.keychain }
     }
 
-    static func load(_ kind: ProviderKind) async throws -> ProviderCredential {
+    static func load(_ kind: ProviderKind, label: String?) async throws -> ProviderCredential {
         try Task.checkCancellation()
-        var query = item(kind)
+        var query = item(kind, label: label)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var ref: CFTypeRef?
@@ -214,13 +239,13 @@ enum ProviderKeychain {
         if status == errSecItemNotFound { throw ProviderIssue.missing }
         guard status == errSecSuccess, let data = ref as? Data,
               let value = try? JSONDecoder().decode(ProviderCredential.self, from: data),
-              value.profile.kind == kind else { throw ProviderIssue.keychain }
+              value.profile.kind == kind, value.profile.label == label else { throw ProviderIssue.keychain }
         return value
     }
 
-    static func forget(_ kind: ProviderKind) async throws {
+    static func forget(_ kind: ProviderKind, label: String?) async throws {
         try Task.checkCancellation()
-        let status = SecItemDelete(item(kind) as CFDictionary)
+        let status = SecItemDelete(item(kind, label: label) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw ProviderIssue.keychain }
     }
 }

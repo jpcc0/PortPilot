@@ -19,7 +19,7 @@ private final class ProviderFixture {
         credential = try ProviderCredential(profile: draft, secret: Self.key)
     }
 
-    func read() async throws -> ProviderInventory {
+    func read(selection: String? = nil) async throws -> ProviderInventory {
         let report = try await ProviderReader(credential) { request in
             guard !self.steps.isEmpty, let url = request.url else { preconditionFailure("Unexpected request") }
             let (suffix, json) = self.steps.removeFirst()
@@ -42,7 +42,7 @@ private final class ProviderFixture {
             let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
                                            headerFields: ["Content-Type": "application/json; charset=utf-8"])!
             return (response, Data(json.utf8))
-        }.read()
+        }.read(selection: selection)
         precondition(steps.isEmpty)
         return report
     }
@@ -170,14 +170,32 @@ private func checkProviderAccess() async throws {
 
 private func checkProviderControllers() async throws {
     let site = "/proxy/network/integration/v1/sites/site"
-    let uni = try await ProviderFixture(.unifi, scope: "site", steps: [
+    let sitePages = [
         (site + "/devices?limit=100&offset=0",
          #"{"totalCount":2,"data":[{"id":"d1","name":"Studio","features":["switching"],"model":"Test","firmwareVersion":"2.5","firmwareUpdatable":true,"state":"ONLINE"}]}"#),
         (site + "/devices?limit=100&offset=1", #"{"totalCount":2,"data":[{"id":"d2","name":"Core"}]}"#),
         (site + "/clients?limit=100&offset=0", #"{"data":[{"id":"client","type":"WIRED","ipAddress":"192.0.2.42"}]}"#),
+    ]
+    let summary = try await ProviderFixture(.unifi, scope: "site", steps: sitePages).read()
+    precondition(summary.adopted.count == 2 && summary.ports.isEmpty && summary.links.isEmpty)
+    let uni = try await ProviderFixture(.unifi, scope: "site", steps: sitePages + [
         (site + "/devices/d1", #"{"id":"d1","uplink":{"deviceId":"d2"},"interfaces":{"ports":[{"idx":3,"speedMbps":1000,"state":"UP","poe":{"state":"UP"}}]}}"#),
-        (site + "/devices/d2", #"{"id":"d2","interfaces":{}}"#)
-    ]).read()
+    ]).read(selection: summary.devices[0].id)
+    precondition(summary.scope != uni.scope && summary.devices.map(\.id) == uni.devices.map(\.id))
+    let rows = (1...10).map { "{\"id\":\"d\($0)\",\"features\":[\"SWITCHING\"]}" }
+    let many = [(site + "/devices?limit=100&offset=0", "{\"data\":[" + rows.joined(separator: ",") + "]}"),
+                (site + "/clients?limit=100&offset=0", #"{"data":[]}"#)]
+    let listOnly = try await ProviderFixture(.unifi, scope: "site", steps: many).read()
+    let tenth = listOnly.devices[9]
+    precondition(tenth.role == "switch")
+    let selected = try await ProviderFixture(.unifi, scope: "site", steps: many + [
+        (site + "/devices/d10", #"{"id":"d10","interfaces":{"ports":[{"idx":48,"state":"DOWN"}]}}"#)
+    ]).read(selection: tenth.id)
+    precondition(selected.ports.count == 1 && selected.ports[0].device == tenth.id && selected.ports[0].name == "48")
+    do {
+        _ = try await ProviderFixture(.unifi, scope: "site", steps: sitePages).read(selection: tenth.id)
+        preconditionFailure("A disappeared switch must not receive a detail request")
+    } catch ProviderIssue.changed {}
     let local = SampleNetwork.link(false)
     precondition(uni.devices.count == 3 && uni.devices[0].firmware == "2.5" && uni.devices[0].advisory != nil)
     precondition(uni.links.count == 1 && uni.links[0].evidence == "logical" && uni.candidate(on: local) == nil)

@@ -32,6 +32,9 @@ struct ProviderInventory {
     var ports = [ProviderPort]()
     var notes = [String]()
     var wired = Set<String>()
+    var adopted = Set<String>() // UniFi detail is explicitly requested by opaque ID
+    var account: String?
+    var baseScope: String?
     var lastSeen = [String: String]() // informational only, never an availability transition
 
     static func sample(_ map: PortMap) -> ProviderInventory {
@@ -70,6 +73,11 @@ struct ProviderInventory {
             return nil
         }
         return client
+    }
+
+    func validatedMap(on link: LinkState, confirmClient: Bool) async throws -> PortMap {
+        try Task.checkCancellation()
+        return try map(on: link, confirmClient: confirmClient)
     }
 
     func map(on link: LinkState, confirmClient: Bool) throws -> PortMap {
@@ -153,17 +161,27 @@ final class ProviderReader {
     }
 
     static func fetch(_ profile: ProviderProfile) async throws -> ProviderInventory {
-        let credential = try await ProviderKeychain.load(profile.kind)
+        let credential = try await ProviderKeychain.load(profile.kind, label: profile.label)
         guard credential.profile == profile else { throw ProviderIssue.changed }
         return try await ProviderReader(credential, exchange: ProviderHTTP.read).read()
     }
 
-    func read() async throws -> ProviderInventory {
+    static func fetchUniFi(_ id: String, from previous: ProviderInventory) async throws -> ProviderInventory {
+        guard previous.adopted.contains(id) else { throw ProviderIssue.changed }
+        let credential = try await ProviderKeychain.load(.unifi, label: previous.account)
+        guard credential.profile.inventoryScope() == previous.baseScope else { throw ProviderIssue.changed }
+        return try await ProviderReader(credential, exchange: ProviderHTTP.read).read(selection: id)
+    }
+
+    func read(selection: String? = nil) async throws -> ProviderInventory {
         try Task.checkCancellation()
-        result.scope = profile.inventoryScope()
+        guard selection == nil || profile.kind == .unifi else { throw ProviderIssue.scope }
+        result.baseScope = profile.inventoryScope()
+        result.scope = profile.inventoryScope(selection: selection ?? "")
+        result.account = profile.label
         result.provider = [profile.kind.rawValue, profile.label].compactMap { $0 }.joined(separator: " · ")
         switch profile.kind {
-        case .unifi: try await unifi()
+        case .unifi: try await unifi(selection: selection)
         case .meraki: try await meraki()
         case .mikrotik: try await mikrotik()
         case .omada: try await omada()
