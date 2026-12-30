@@ -1,40 +1,65 @@
-# Release verification
+# Release verification for 1.3
 
-Use a logged-in Apple Silicon Mac. Keep private output in an ignored directory. Run from the repository root. No step requires another app or a fixed network port.
+Use this as a checklist on a logged-in Apple Silicon Mac. An unchecked item needs verification. Record the commit, OS, SDK and Swift version, display size, appearance and observed result privately under an ignored directory. Keep real addresses, names, reports and credentials out of committed artifacts.
 
-## Repeatable checks
+## Build, launch and package
 
-- [ ] Start from a clean checkout. Run `./scripts/setup` twice, then quit. Run `./scripts/demo`. For short-lived automated launch checks, set `PORTPILOT_VERIFY_LAUNCH=1` for each command. This opens the normal app using in-memory history, checks the window and closes it after three seconds.
-- [ ] Run `./scripts/test`. This covers matching, topology, spoofable descriptors, gaps, approval immutability, workflows, port checks, storms, notification deduplication, denied sessions, simulated eject, PDF redaction and Blackbox round trips.
-- [ ] Run `./scripts/test --live-check` with stable connections. It compares live IOKit metadata with one in-memory OS registry dump and checks observer counts during refresh bursts, restarts and teardown. It never detaches a device.
-- [ ] In the sample, save the baseline and simulate changes. Verify separate findings for keyboard capability, SSD negotiation and the route. Review the saved arrangement and choose **Keep under review**. Approve a new version and compare the older revision in History. Revoke, then forget. Confirm live history is unaffected.
-- [ ] Disconnect and reconnect the sample serial adapter. Export its latest reconnect. Compare the chosen file with `cmp Tests/Fixtures/portpilot.events.ndjson /path/to/portpilot.events.ndjson`. Export all devices too. Inspect aliases, timestamps and classes. Review both report previews with and without notes.
-- [ ] Run `./scripts/media`. Review the 15 PNGs and eight looping GIFs, including the icon, topology and network comparison. Decode the first, middle and last frames of each GIF. Check the dark and narrow captures in `.build/`. No other windows, user settings or real inventory belong in the published images.
-- [ ] Run `./scripts/package`. Check the extracted signature, smoke test and checksum output. Check archive contents for the app bundle only. Confirm the [Actions jobs](build.md) on the intended commit.
+From the root of a clean checkout, inspect the scripts and run the following commands. The launch checks open a temporary app instance and close it after the window check. Run normal setup and demos separately for interactive testing.
 
-## Network checks
+```sh
+./scripts/test
+./scripts/build release
+.build/release/PortPilot.app/Contents/MacOS/PortPilot --smoke
+PORTPILOT_VERIFY_LAUNCH=1 ./scripts/setup
+PORTPILOT_VERIFY_LAUNCH=1 ./scripts/demo --network
+./scripts/test --live-check
+./scripts/upgrade-test
+./scripts/media
+./scripts/package
+git diff --check
+```
 
-- [ ] Open Network with ⌘3. In sample mode, follow the uplink to the core switch, inspect the router, open Services, save a baseline, simulate changes and verify five changes. Check both appearances and the narrow capture.
-- [ ] On your own Mac check the correct Ethernet adapter against System Settings. Switch between Wi-Fi and Ethernet. Confirm that the USB link rate and Ethernet speed remain separate. Check the unavailable states with no LLDP daemon and no imported map.
-- [ ] On an authorized network test opt-in Bonjour, denial, stopping the browser and lack of advertisements. Import a compatible export, a map for another address and an expired report. Confirm that missing evidence is not a new finding. Save, reload and delete a network baseline without changing hardware approvals.
+- [ ] Rerun setup. Verify the app opens and no account, package download or elevated permission is required. Check a fresh launch with no controller profile. Run `./scripts/demo` and `./scripts/demo --network` separately.
+- [ ] Use [upgrade fixtures](build.md#upgrade-a-local-installation) to exercise refusal of untrusted or older builds, rollback and preservation of existing data. Test an actual upgrade only on a backed-up, disposable installation. Keep a separate backup of local history before testing an older app.
+- [ ] Verify the checksum in `dist/`, inspect the ZIP and test the extracted app. Record signature type separately from launch and smoke results. Review [packaging instructions](build.md).
+- [ ] Check the branch SHA, workflow trigger and actual run for that commit. Record absent, pending, failed and passed checks separately.
 
-- [ ] Run `./scripts/demo --network`. Toggle Accessories. Check that the SSD and serial adapter share the dock without becoming switch clients. Follow port 24 to the core, fold and reopen the switch, search for a Pi, then inspect the USB branch. Try a wheel, trackpad, ⌘F and ⌘0. Check both SVG modes for labels and valid XML.
-- [ ] Save an environment. Use **Simulate** to move the switch port, change the VLAN, change DNS, take an AP offline and restore the original network. Check a device with an uncertain match. Confirm changes never change saved references.
-- [ ] In Security, inspect the evidence for a changed network field and a new keyboard. Bookmark, acknowledge and reopen an item. Add a private note and check the redacted PDF and JSON previews. Verify time-range, priority, bookmark and text filters.
-- [ ] Use read-only profiles in an authorized lab. Check TLS errors, scoped inventory, layer selection, firmware and port semantics against the controller. Confirm key removal, cancellation and no requests during sample use. Never attach a real payload to a public issue.
-- [ ] Run `./scripts/setup --install` with a temporary HOME inside the checkout. Confirm a verified arm64 application starts and a second install refuses to overwrite it. Confirm an existing copy is unchanged.
+## Deterministic tests
 
-## Hands-on checks
+The default test runner uses controlled inputs. These checks do not require a physical port move, login to a real controller, system sleep or volume unmount.
 
-- [ ] Try the smallest window and a desktop width in light and dark appearances. Test a very long accessory alias, large capacities and missing fields. Verify reduced motion, keyboard navigation, VoiceOver names and focus order, table selection, inspector collapse and clipboard content.
-- [ ] On suitable equipment, connect a hub with input, storage, network and serial functions. Compare OS metadata, including the BSD path and mount state. With two identical adapters, move one to another port and inspect recognition confidence.
-- [ ] **Safely eject mounted volumes before moving cables.** Record A, disconnect, wait, reconnect using one different cable or port. Check path labeling and missing functions. If a drive is busy, cancel the operation and close files. Verify that an ambiguous volume has no eject action. Never force unmount.
-- [ ] Save a live baseline. Relaunch, sleep and wake the Mac, then inspect the gap and confirm saved snapshots remain unchanged. Toggle Travel mode, notification permission and mute. Confirm launch at login in System Settings and reverse the test changes.
-- [ ] To sample a temporary live session, run `.build/PortPilot.app/Contents/MacOS/PortPilot --idle-check` in the background. Measure that PID with `ps -p PID -o etime,time,%cpu,rss` after the window closes at three seconds. The check quits at 28 seconds. Compare multiple samples on the same system.
+| Test area | Examples to confirm in the suite |
+| --- | --- |
+| [Connections](../Tests/ConnectionTests.swift) | Same adapter in two environments, explicit reference, LLDP expiry, late callbacks, 16- and 48-port models, missing cluster evidence, recheck and sample access guards |
+| [Scoped comparisons](../Tests/ScopeTests.swift) | Independent provider inventories, cross-switch moves, reversed edges, ambiguous or missing assignments, incomplete coverage and local settings |
+| [Inventory](../Tests/DirectoryTests.swift) | Scoped identity, history, reversible links, conflicts and readiness |
+| [Incident history](../Tests/CaseTests.swift) | DNS change, missing reading and verified recovery, notification scope, redaction, previous-format fixture, ordered saves, failed writes, recovery, deletion and sample transition |
+| [Replay](../Tests/ReplayTests.swift) | Counter deltas, reset and sleep gaps, timed retention, cancellation and teardown |
+| [Sources](../Tests/ProviderTests.swift) | Synthetic provider responses, API destination restrictions, paging, denial, malformed data, supported metadata and explicit Mac association |
+| [Hardware](../Tests/HistoryTests.swift) and [exports](../Tests/Exports.swift) | Matching, spoofable descriptors, approval immutability, notification coalescing, report privacy and Blackbox v1 round trips |
 
-## Verification scope for 1.2
+## Interactive sample walkthrough
 
-Development used Apple Silicon, macOS 26.5, the macOS 13.3 SDK and Swift 5.8.1. Live testing was read-only. Registry agreement, observer cycling and window-closed sampling used the actual Mac. The changed dock, serial pair, busy and ambiguous eject responses, denied startup and sleep gaps used controlled inputs. No physical disconnect, eject, host sleep, login transition or external notification delivery was performed. Older OS releases, every peripheral class and a separate clean machine remain manual checks.
+- [ ] In **Home Lab**, inspect port 14, address `192.0.2.42`, VLAN 20 and 100 Mb/s. Select **Saved** for port 07 and 1 Gb/s. Check the eight active ports and the NAS on port 12. Keep the NAS selected through Saved and Current. Try the list, keyboard traversal and VoiceOver labels.
+- [ ] Open **Review changes**. Inspect the two separate observations and their sources. Check again while the issue remains, simulate the fix and recheck. Confirm a verified recovery in Timeline. Switch to **Office**. Local readings should remain usable without a reported switch port.
+- [ ] In **Inventory**, follow Web service to Worker 2, the user-linked Pi 2 and port 02. Try the source and history filters, edit a local alias, unlink and relink records. Confirm approvals do not transfer. Mark a device required or optional. Check the four lab conditions and their evidence.
+- [ ] In **Topology**, follow Lab switch port 16 to Core switch and port 08 to the router. Check that the SSD and serial adapter stay USB accessories. Fold a branch, search, use ⌘I and ⌘0, then inspect both physical and logical layers. Save a redacted SVG and check its labels and XML. Use only synthetic data when testing the opt-in detailed SVG.
+- [ ] In **Activity**, try replay. Scrub across a gap and a rate change. Pause, reduce retention and clear. Confirm no baseline or incident mark changes.
+- [ ] In **Security**, inspect a new keyboard interface and changed DNS. Verify **Alerts**, expected maintenance, snooze, acknowledgement, reopen, bookmark and private notes. Compare a filtered export with **Report this incident**. The latter can include nearby unfiltered readings. Inspect JSON and PDF for private strings, dates, confidence and recheck outcomes.
+- [ ] In the separate Desk dock sample, save a hardware baseline, simulate changes and inspect keyboard capability and SSD link negotiation independently. Keep under review and confirm the original approval. Check A/B path labels. Disconnect and reconnect the simulated serial adapter. Export that adapter's latest reconnect and compare the file byte-for-byte with [the fixture](../Tests/Fixtures/portpilot.events.ndjson). Check stable IDs and opaque aliases on a repeated multi-device export.
 
+## Media and accessibility
 
-The network verification used local interface state and aggregate kernel counters. The topology interaction checks used native views with synthetic records for selection, port traversal, folding, text search and the jump to hardware details. Controller requests used an injected fixture transport. LLDP, Bonjour lifecycle, denial handling, VPN and mixed uplinks used controlled data. Physical switch and dock moves, external controller authentication, controller Keychain writes, actual sleep, physical trackpad gestures and a full VoiceOver session remain hands-on checks. The local installer test used a temporary personal Applications folder.
+- [ ] Run the [capture script](../scripts/media) on a logged-in desktop. Inspect all 20 PNGs and nine GIFs listed by the [media verifier](../scripts/VerifyMedia.swift). The verifier removes auxiliary PNG metadata, decodes every GIF frame and checks looping, dimensions, size and timing. It does not check visual accuracy or privacy.
+- [ ] Inspect the first, middle and last frame of each GIF at its playback size. Check that the flagship demo shows a working link, port move, slowdown, comparison and verified recovery. Look for clipped inspectors, distracting motion, disclosure of real data or unrelated UI. Confirm documentation links and alt text against the staged files and rendered branch.
+- [ ] Review private screenshots in `.build/`, including the Office and NAS cases, narrow and wide pages, long aliases, large values, menu bar and Settings. Check the actual minimum window size and a large desktop in both appearances. Test keyboard-only navigation, focus order, VoiceOver, Increase Contrast, Reduce Motion and larger text. Verify that filters and selections survive a refresh.
+
+## Live and equipment-dependent follow-ups
+
+Run only authorized read-only checks. Use simulated cases for unavailable equipment. Never disconnect hardware, change a network or eject a volume merely to satisfy this checklist.
+
+- [ ] With stable connections, compare local hardware metadata to the OS registry and interface fields to System Settings. The live runner checks registry agreement, observer lifetime, local configuration, debouncing, controlled pause and resume, and local counters. Record discrepancies privately.
+- [ ] When available during ordinary use, check Wi-Fi, Ethernet, mixed default routes, disconnected state, VPN, two similar adapters and an attached dock. Validate negotiated rates separately from USB and traffic. Compare serial paths without opening ports. Verify refusal, retry and missing-source explanations.
+- [ ] Observe an ordinary sleep and wake. Look for a gap, renewed local readings, invalidated optional sources and preserved reference dates. Check login launch and native notification behavior only with permission. Verify the original hardware reference after relaunch.
+- [ ] In an authorized lab, compare a known switch assignment, VLAN and firmware to the source. Test opt-in Bonjour and an existing LLDP service. Validate live profile permissions, Keychain save and removal, trusted TLS, cancellation and rate limits. Verify Kubernetes namespace and placement, Home Assistant bridge and entity separation, and overlay peer semantics with the corresponding administrators. Fixture success cannot establish compatibility with a particular controller version.
+- [ ] Measure launch, refresh latency, memory and idle CPU before and after under matching conditions. Use the same build configuration, interfaces, display state and replay setting. The app's `--idle-check` mode opens a temporary live session, closes its window after about three seconds and exits after about 28 seconds. Sample only its PID. Keep replay off for the idle comparison and measure its opt-in cost separately.
