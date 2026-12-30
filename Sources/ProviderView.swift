@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 private extension ProviderKind {
     var instructions: String {
@@ -9,6 +10,7 @@ private extension ProviderKind {
         case .omada: return "Omada Open API • Site devices and clients. Use the interface access origin and an existing credential."
         case .aruba: return "Classic Central • Switches and connected wired clients. Include a switch serial for port details."
         case .proxmox: return "Proxmox VE • Cluster nodes, virtual machines and containers. Use an audit-only API token."
+        case .homeAssistant: return "Read areas, devices and entity metadata once. A Home Assistant token inherits its user’s permissions and may allow control. Prefer a dedicated non-admin user or import a sanitized file."
         case .kubernetes: return "Use a token with list access to nodes and pods in one namespace. Check setup reads both tables once."
         case .tailscale: return "Tailscale API • Devices in the token’s tailnet. Use a devices:core:read access token."
         }
@@ -29,6 +31,7 @@ private extension ProviderKind {
         case .aruba: return "https://eu-apigw.central.arubanetworks.com"
         case .proxmox: return "https://cluster.example.com:8006"
         case .kubernetes: return "https://cluster.example.com:6443"
+        case .homeAssistant: return "https://home.example.com:8123"
         default: return "https://controller.example.com"
         }
     }
@@ -124,6 +127,11 @@ struct ProviderView: View {
                 Text(kind.instructions).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                 setup.disabled(operation != nil)
                 controls
+                if kind == .homeAssistant && operation == nil {
+                    Button("Import sanitized Home Assistant JSON…") { importHome() }
+                        .disabled(unavailable)
+                        .help("Choose a PortPilot registry file. No Keychain or server access is needed.")
+                }
             }
             if !errorText.isEmpty {
                 Label(errorText, systemImage: "exclamationmark.triangle")
@@ -222,7 +230,7 @@ struct ProviderView: View {
                 case .mikrotik: input("Username") { TextField("REST reader", text: $profile.scope) }
                 case .proxmox: input("Token ID") { TextField("user@realm!token", text: $profile.scope) }
                 case .kubernetes: input("Namespace") { TextField("default", text: $profile.scope) }
-                case .tailscale: EmptyView()
+                case .tailscale, .homeAssistant: EmptyView()
                 }
                 input(kind == .omada && profile.omadaAPIKey ? "API key" : kind.credentialLabel) {
                     SecureField(ready ? "Saved in Keychain" : "Read-only credential", text: $secret)
@@ -373,6 +381,31 @@ struct ProviderView: View {
             secret = ""
             profile = ProviderProfile(type)
             editing = true
+        }
+    }
+
+    private func importHome() {
+        guard !unavailable, let link = network.selected else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose a sanitized Home Assistant registry file, version 1."
+        let session = network.sessionID
+        guard panel.runModal() == .OK, let url = panel.url, !unavailable, network.sessionID == session else { return }
+        reading = true
+        run {
+            let data: ProviderInventory
+            do {
+                data = try await HomeAssistantInventory.file(url)
+            } catch let issue as ProviderIssue { throw issue }
+            catch { throw ProviderIssue.format }
+            try Task.checkCancellation()
+            guard !unavailable, network.selected?.anchor == link.anchor, network.sessionID == session else {
+                throw ProviderIssue.changed
+            }
+            preview.snapshot = .init(kind: .homeAssistant, anchor: link.anchor, status: link.status,
+                                     inventory: data, sessionID: session)
+            secret = ""
         }
     }
 

@@ -189,6 +189,7 @@ final class ProviderReader {
         case .proxmox: try await proxmox()
         case .tailscale: try await tailscale()
         case .kubernetes: try await kubernetes()
+        case .homeAssistant: return try await HomeAssistantInventory.fetch(credential)
         }
         try Task.checkCancellation()
         return result
@@ -296,7 +297,7 @@ extension ProviderInventory {
         let preferred = requested?.id ?? (map.entry == "mac" ? first : map.entry)
         let id = map.node(preferred) == nil ? "mac" : preferred
         let edges = map.links(at: id)
-        let virtual = kind == .tailscale || kind == .proxmox || kind == .kubernetes ||
+        let virtual = kind == .tailscale || kind == .proxmox || kind == .kubernetes || kind == .homeAssistant ||
             (!edges.isEmpty && edges.allSatisfy { $0.evidence == "logical" })
         return Target(id: id, logical: requested?.logical ?? virtual)
     }

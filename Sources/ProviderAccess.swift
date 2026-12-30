@@ -11,6 +11,7 @@ enum ProviderKind: String, Codable, CaseIterable {
     case proxmox = "Proxmox VE"
     case tailscale = "Tailscale"
     case kubernetes = "Kubernetes / K3s"
+    case homeAssistant = "Home Assistant"
 }
 
 enum ProviderIssue: Error, Equatable {
@@ -134,7 +135,7 @@ struct ProviderProfile: Codable, Equatable {
                   scope.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }) else {
                 throw ProviderIssue.scope
             }
-        case .tailscale: break
+        case .tailscale, .homeAssistant: break
         }
         parts.path = ""
         return parts
@@ -162,6 +163,13 @@ struct ProviderCredential: Codable, CustomStringConvertible, CustomDebugStringCo
         }
     }
 
+    func homeAuthentication() throws -> String {
+        guard profile.kind == .homeAssistant else { throw ProviderIssue.endpoint }
+        try checkKey()
+        let data = try JSONSerialization.data(withJSONObject: ["type": "auth", "access_token": secret])
+        return String(decoding: data, as: UTF8.self)
+    }
+
     // Callers supply individual path components, never URLs from the response.
     func request(_ path: [String], query: [URLQueryItem] = []) throws -> URLRequest {
         var parts = try profile.validated()
@@ -177,6 +185,7 @@ struct ProviderCredential: Codable, CustomStringConvertible, CustomDebugStringCo
                          forHTTPHeaderField: "Accept")
         let value: String
         switch profile.kind {
+        case .homeAssistant: throw ProviderIssue.endpoint
         case .unifi:
             request.setValue(secret, forHTTPHeaderField: "X-API-Key")
             return request
@@ -286,7 +295,7 @@ final class ProviderHTTP: NSObject, URLSessionTaskDelegate {
         guard response.expectedContentLength <= responseLimit else { throw ProviderIssue.limit }
     }
 
-    static func read(_ request: URLRequest) async throws -> (HTTPURLResponse, Data) {
+    static func ephemeralSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil
@@ -294,7 +303,11 @@ final class ProviderHTTP: NSObject, URLSessionTaskDelegate {
         config.urlCredentialStorage = nil
         config.tlsMinimumSupportedProtocolVersion = .TLSv12
         config.timeoutIntervalForResource = 20
-        let session = URLSession(configuration: config, delegate: ProviderHTTP(), delegateQueue: nil)
+        return URLSession(configuration: config, delegate: ProviderHTTP(), delegateQueue: nil)
+    }
+
+    static func read(_ request: URLRequest) async throws -> (HTTPURLResponse, Data) {
+        let session = ephemeralSession()
         defer { session.invalidateAndCancel() }
         let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse else { throw ProviderIssue.transport }

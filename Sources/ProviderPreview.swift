@@ -91,7 +91,10 @@ struct ProviderPreview: View {
                         .buttonStyle(.borderedProminent)
                         .disabled(inventory.devices.isEmpty || link.addresses.isEmpty)
                 }
-                if let client = inventory.candidate(on: link),
+                if Date().timeIntervalSince(inventory.observed) > 900 {
+                    Label("Historical report · Over 15 minutes old", systemImage: "clock")
+                        .foregroundColor(.secondary)
+                } else if let client = inventory.candidate(on: link),
                    let edge = inventory.links.first(where: { $0.b == client.id }),
                    let unit = inventory.devices.first(where: { $0.id == edge.a }) {
                     Toggle(isOn: $confirm) {

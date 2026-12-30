@@ -396,6 +396,87 @@ private func checkKubernetes() async throws {
     catch is CancellationError {}
 }
 
+private func checkHomeAssistant() async throws {
+    let fixture = try ProviderFixture(.homeAssistant, steps: [])
+    let url = try HomeAssistantInventory.endpoint(fixture.profile)
+    precondition(url.absoluteString == "wss://controller.example:9443/api/websocket")
+    precondition((try? fixture.credential.request(["api", "states"])) == nil)
+    for other in ["https://other.example:9443/api/websocket", "ws://controller.example:9443/api/websocket",
+                  "wss://controller.example:9443/other", "wss://controller.example/api/websocket"] {
+        precondition(!HomeAssistantInventory.matches(URL(string: other), expected: url))
+    }
+    let areas = #"[{"area_id":"a1","name":"Desk"}]"#
+    let devices = """
+    [{"id":"d1","name":"Bridge"},{"id":"d2","name":"Lamp","area_id":"a1","via_device_id":"d1","sw_version":"v2"}]
+    """
+    let entities = """
+    [{"id":"e1","entity_id":"light.desk","device_id":"d2","name":"Desk light"},
+     {"id":"e2","entity_id":"camera.desk","device_id":"d2","name":"omit-camera"},
+     {"id":"e3","entity_id":"person.sample","name":"omit-person"}]
+    """
+    let hello = #"{"type":"auth_required"}"#
+    let auth = #"{"type":"auth_ok"}"#
+    func registry(_ id: Int, _ values: String) -> String {
+        "{\"id\":\(id),\"type\":\"result\",\"success\":true,\"result\":\(values)}"
+    }
+    let success = [hello, auth, registry(1, areas), registry(2, devices),
+                   registry(3, entities.replacingOccurrences(of: "\"e1\"", with: "\"e1\",\"unique_id\":\"omit-identifier\""))]
+    func exercise(_ messages: [String]) async throws -> ProviderInventory {
+        var step = 0
+        let result = try await HomeAssistantInventory.read(fixture.credential) { request in
+            precondition(step < messages.count)
+            if let request {
+                let command = try JSONSerialization.jsonObject(with: Data(request.utf8)) as! ProviderRow
+                if step == 1 {
+                    precondition(command.exact("type") == "auth" && command.exact("access_token") == ProviderFixture.key)
+                } else {
+                    let type = ["config/area_registry/list", "config/device_registry/list", "config/entity_registry/list"][step - 2]
+                    precondition(Set(command.keys) == ["id", "type"] && command.exact("type") == type)
+                    precondition(command.exact("id") == String(step - 1) && !request.contains(ProviderFixture.key))
+                }
+            } else { precondition(step == 0) }
+            defer { step += 1 }
+            return Data(messages[step].utf8)
+        }
+        precondition(step == 5)
+        return result
+    }
+    let live = try await exercise(success)
+    precondition(live.devices.map(\.role) == ["bridge", "device", "entity"])
+    precondition(live.devices[2].area == "Desk" && live.devices[1].firmware == "v2")
+    precondition(live.links.count == 2 && live.links.allSatisfy { $0.evidence == "logical" })
+    let map = try live.map(on: SampleNetwork.link(false), confirmClient: false)
+    let serialized = String(decoding: try JSONEncoder().encode(map), as: UTF8.self)
+    precondition(!serialized.contains("omit-") && !serialized.contains(ProviderFixture.key) && !serialized.contains("light.desk"))
+    do { _ = try await exercise([hello, #"{"type":"auth_invalid"}"#]); preconditionFailure() }
+    catch ProviderIssue.http(401) {}
+    do {
+        _ = try await exercise([hello, auth, #"{"id":1,"type":"result","success":false,"error":{"code":"unauthorized"}}"#])
+        preconditionFailure()
+    } catch ProviderIssue.http(403) {}
+    for responses in [["{}"], [hello, auth, registry(2, areas)], [hello, auth, registry(1, "{}")],
+                      [hello, auth, registry(1, areas), registry(2, devices), registry(3, "[{}]")]] {
+        do { _ = try await exercise(responses); preconditionFailure("Malformed registry") }
+        catch ProviderIssue.format {}
+    }
+    let file = """
+    {"version":1,"source":"demo-house","observed":"2026-01-15T12:00:00Z",
+     "areas":\(areas),"devices":\(devices),"entities":\(entities)}
+    """
+    let local = try HomeAssistantInventory.parse(Data(file.utf8))
+    precondition(local.scope != live.scope && local.observed == ISO8601DateFormatter().date(from: "2026-01-15T12:00:00Z"))
+    precondition(local.devices.map(\.name) == live.devices.map(\.name))
+    let copy = try HomeAssistantInventory.parse(Data(file.utf8))
+    precondition(local.devices == copy.devices && local.scope == copy.scope)
+    for invalid in [file.replacingOccurrences(of: "\"e1\"", with: "\"e1\",\"state\":\"on\""),
+                    file.replacingOccurrences(of: "\"d2\"", with: "\"d1\""),
+                    file.replacingOccurrences(of: "2026", with: "3000"),
+                    file.replacingOccurrences(of: "Desk light", with: "Desk\\nlight"), "{}"] {
+        precondition((try? HomeAssistantInventory.parse(Data(invalid.utf8))) == nil)
+    }
+    precondition((try? HomeAssistantInventory.parse(Data(repeating: 0, count: 1_048_577))) == nil)
+}
+
 private func checkProviderFailures() async throws {
     let base = "/api/v2/tailnet/-/devices"
     for payload in ["{}", "<html>", #"{"devices":[{}]}"#, #"{"devices":[{"id":"a"},{"id":"a"}]}"#] {
@@ -458,10 +539,11 @@ func testProviders() throws {
             try await checkProviderMeraki()
             try await checkProviderSystems()
             try await checkKubernetes()
+            try await checkHomeAssistant()
             try await checkProviderFailures()
         } catch { run.failure = error }
     }
     precondition(run.done.wait(timeout: .now() + 30) == .success)
     if let error = run.failure { throw error }
-    print("PASS eight offline provider fixtures, read-only destinations, pagination, evidence and explicit Mac matching")
+    print("PASS nine offline provider fixtures, read-only destinations, pagination, evidence and explicit Mac matching")
 }
