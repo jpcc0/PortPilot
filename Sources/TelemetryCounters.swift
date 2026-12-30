@@ -69,6 +69,7 @@ struct TrafficHistory: Equatable {
         var time: TimeInterval
         var received: Double     // bits per second
         var sent: Double
+        var segment = 0
     }
 
     static let limit = 900
@@ -80,19 +81,24 @@ struct TrafficHistory: Equatable {
         return latest.time - start
     }
 
+    // Both foreground Activity and opt-in Replay use this discontinuity check.
+    static func rate(from old: TelemetryCounters, to next: TelemetryCounters) -> Rate? {
+        guard old.index == next.index, next.up && old.up, old.configured == next.configured,
+              next.time > old.time, next.time - old.time <= 4,
+              next.received >= old.received && next.sent >= old.sent else { return nil }
+        let scale = 8 / (next.time - old.time)
+        return Rate(time: next.time, received: Double(next.received - old.received) * scale,
+                    sent: Double(next.sent - old.sent) * scale)
+    }
+
     mutating func ingest(_ next: TelemetryCounters?) {
         defer { latest = next }
-        // A wrap, replacement, sleep or permission gap cannot establish a rate.
-        guard let next = next, let old = latest, old.index == next.index, next.up && old.up,
-              old.configured == next.configured, next.time > old.time, next.time - old.time <= 4,
-              next.received >= old.received && next.sent >= old.sent else {
+        guard let next, let old = latest, let rate = Self.rate(from: old, to: next) else {
             points.removeAll(keepingCapacity: true)
             start = next?.time
             return
         }
-        let scale = 8 / (next.time - old.time)
-        points.append(Rate(time: next.time, received: Double(next.received - old.received) * scale,
-                           sent: Double(next.sent - old.sent) * scale))
+        points.append(rate)
         if points.count > Self.limit { points.removeFirst(points.count - Self.limit) }
     }
 

@@ -17,6 +17,7 @@ final class Pilot: ObservableObject {
     var showingNetwork: Bool { room == .network }
     var bookStore: IncidentStore?
     let network = NetworkReview()
+    let replay = ReplayBuffer()
 
     func go(_ workspace: Workspace) {
         if workspace != .network && network.browsing { network.setBrowsing(false) }
@@ -119,6 +120,7 @@ final class Pilot: ObservableObject {
             retention = prefs.integer(forKey: "retention")
             notify = prefs.bool(forKey: "notifications")
         }
+        replay.onRate = { [weak self] in self?.statusUpdate?() }
         network.onReference = { [weak self] id in
             guard let self, let key = self.book.context?.key else { return }
             self.book.context?.networks[key] = id
@@ -195,6 +197,7 @@ final class Pilot: ObservableObject {
     }
     func stop() {
         go(.devices)
+        replay.reset()
         network.leave()
         monitor?.stop()
         monitor = nil
@@ -202,7 +205,7 @@ final class Pilot: ObservableObject {
     }
     func gap(_ reason: String) {
         guard !demo else { return }
-        if reason == "Mac went to sleep" { network.pause() }
+        if reason == "Mac went to sleep" { replay.gap(); network.pause() }
         journal.gap(at: Date(), reason: reason)
         save()
     }

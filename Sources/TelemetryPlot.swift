@@ -16,6 +16,8 @@ struct TrafficPlot: View {
     let range: TrafficRange
     let capacity: Double?
     let running: Bool
+    var replay: ReplayTrack? = nil
+    var cursor: Binding<Date?>? = nil
     @State private var fraction: Double?
     private let colors: [Color] = [.blue, .orange]
 
@@ -34,6 +36,7 @@ struct TrafficPlot: View {
     }
 
     private var reading: TrafficHistory.Rate? {
+        if let replay { return replay.reading(at: cursor?.wrappedValue ?? replay.end)?.rate }
         guard let end = points.last?.time, let fraction = fraction else { return points.last }
         let target = end - (1 - fraction) * range.seconds
         guard let nearest = points.min(by: { abs($0.time - target) < abs($1.time - target) }),
@@ -44,7 +47,7 @@ struct TrafficPlot: View {
     var body: some View {
         let selected = reading
         let maxRate = ceiling
-        let age = (points.last?.time ?? 0) - (selected?.time ?? 0)
+        let age = replay == nil ? (points.last?.time ?? 0) - (selected?.time ?? 0) : 0
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 14) {
                 metric("Received", value: selected?.received, color: colors[0], icon: "arrow.down")
@@ -99,8 +102,17 @@ struct TrafficPlot: View {
                     grid.addLine(to: CGPoint(x: size.width, y: y))
                     context.stroke(grid, with: .color(.secondary.opacity(i == 4 ? 0.4 : 0.2)), lineWidth: 0.7)
                 }
-                guard let end = points.last?.time, let first = points.first else { return }
+                guard let end = replay?.end.timeIntervalSinceReferenceDate ?? points.last?.time else { return }
                 func x(_ time: Double) -> CGFloat { size.width * (1 - (end - time) / range.seconds) }
+                if let replay {
+                    for event in replay.events {
+                        let x = x(event.date.timeIntervalSinceReferenceDate)
+                        let marker = CGRect(x: x - 1, y: 0, width: 2, height: size.height)
+                        context.fill(Path(marker), with: .color(.secondary.opacity(event.kind == .gap ? 0.4 : 0.2)))
+                    }
+                    let selectedX = x((cursor?.wrappedValue ?? replay.end).timeIntervalSinceReferenceDate)
+                    context.fill(Path(CGRect(x: selectedX - 0.75, y: 0, width: 1.5, height: size.height)), with: .color(.primary))
+                }
                 for direction in 0...1 {
                     func position(_ rate: TrafficHistory.Rate) -> CGPoint {
                         let y = size.height * (1 - (direction == 0 ? rate.received : rate.sent) / maximum)
@@ -108,19 +120,25 @@ struct TrafficPlot: View {
                     }
                     let color = colors[direction]
                     var path = Path()
-                    path.move(to: position(first))
-                    for point in points.dropFirst() { path.addLine(to: position(point)) }
-                    var area = path
-                    area.addLine(to: CGPoint(x: size.width, y: size.height))
-                    area.addLine(to: CGPoint(x: x(first.time), y: size.height))
-                    area.closeSubpath()
-                    context.fill(area, with: .linearGradient(Gradient(colors: [color.opacity(0.25), color.opacity(0.035)]),
-                                                              startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+                    var segment: Int?
+                    for point in points {
+                        if point.segment != segment { path.move(to: position(point)) }
+                        else { path.addLine(to: position(point)) }
+                        segment = point.segment
+                    }
+                    if replay == nil, let first = points.first {
+                        var area = path
+                        area.addLine(to: CGPoint(x: size.width, y: size.height))
+                        area.addLine(to: CGPoint(x: x(first.time), y: size.height))
+                        area.closeSubpath()
+                        context.fill(area, with: .linearGradient(Gradient(colors: [color.opacity(0.25), color.opacity(0.035)]),
+                                                                  startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+                    }
                     context.stroke(path, with: .color(color),
                                    style: StrokeStyle(lineWidth: 1.7, lineJoin: .round, dash: direction == 0 ? [] : [5, 2]))
                     if let point = selected {
                         let p = position(point)
-                        if direction == 0 && fraction != nil {
+                        if direction == 0 && fraction != nil && replay == nil {
                             let cursor = CGRect(x: p.x - 0.5, y: 0, width: 1, height: size.height)
                             context.fill(Path(cursor), with: .color(.secondary.opacity(0.55)))
                         }
@@ -130,7 +148,14 @@ struct TrafficPlot: View {
                 }
             }
             .contentShape(Rectangle())
+            .onTapGesture(coordinateSpace: .local) { location in
+                if let replay {
+                    let fraction = min(1, max(0, location.x / max(1, bounds.size.width)))
+                    cursor?.wrappedValue = replay.end.addingTimeInterval((fraction - 1) * range.seconds)
+                }
+            }
             .onContinuousHover { phase in
+                guard replay == nil else { return }
                 switch phase {
                 case .active(let location): fraction = min(1, max(0, location.x / max(1, bounds.size.width)))
                 case .ended: fraction = nil
@@ -142,7 +167,7 @@ struct TrafficPlot: View {
                 }
             }
         }
-        .help("Point to a reading for details. Received is solid blue. Sent is dashed orange.")
+        .help((replay == nil ? "Point to a reading" : "Select a time") + " for details. Received is solid blue. Sent is dashed orange.")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Throughput over \(range.rawValue)")
         .accessibilityValue("Peak received \(Self.rate(points.map(\.received).max())), peak sent \(Self.rate(points.map(\.sent).max()))")
