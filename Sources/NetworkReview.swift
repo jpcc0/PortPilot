@@ -16,7 +16,39 @@ final class NetworkReview: ObservableObject {
     @Published var collapsedNodes = Set<String>()
     @Published var logicalTopology = false
     @Published var atlasExpanded = false
-    @Published private(set) var neighbor: SwitchNotice?
+    @Published private var notice: SwitchNotice?
+    @Published private(set) var noticeDate: Date?
+    @Published private(set) var servicesDate: Date?
+    @Published private(set) var sessionID = UUID()
+    @Published private(set) var environmentID: UUID?
+    @Published private(set) var reference: NetworkSnapshot?
+    var onReference: ((UUID?) -> Void)?
+    var onSession: ((UUID) -> Void)?
+    var onMap: ((PortMap) -> Void)?
+    var neighbor: SwitchNotice? {
+        guard let date = noticeDate, (0...900).contains(clock.timeIntervalSince(date)) else { return nil }
+        return notice
+    }
+    func setNotice(_ value: SwitchNotice?, at date: Date) {
+        notice = value
+        noticeDate = value == nil ? nil : date
+    }
+    func configure(_ context: ReviewContext, reference: NetworkSnapshot?, invalidate: Bool) {
+        if invalidate { resetSources() }
+        sessionID = context.sessionID
+        environmentID = context.environmentID
+        baselineID = context.approved
+        self.reference = reference
+    }
+    func chooseReference(_ id: UUID?) {
+        baselineID = id
+        onReference?(id)
+    }
+    func endSession() {
+        resetSources()
+        sessionID = UUID()
+        onSession?(sessionID)
+    }
     @Published private(set) var ads = [LocalAd]()
     @Published private(set) var adText = ""
     @Published private(set) var browsing = false
@@ -49,18 +81,26 @@ final class NetworkReview: ObservableObject {
     }
 
     var selected: LinkState? { rows.first { $0.id == selection } }
-    var baseline: NetworkSnapshot? { baselines.first { $0.id == baselineID } }
+    var scopedBaselines: [NetworkSnapshot] { baselines.filter { $0.environmentID == environmentID } }
+    var baseline: NetworkSnapshot? {
+        scopedBaselines.first { $0.id == baselineID } ?? reference
+    }
     var clock: Date { sample ? DeskDemo.clock(sampleSecond) : Date() }
     var canReload: Bool { loadedURL != nil }
     var mapOld: Bool { inventory?.isOld(at: clock) ?? false }
     var current: NetworkSnapshot? {
         guard active, !paused, let link = selected, !stale else { return nil }
         let map = inventory.flatMap { !$0.isOld(at: clock) && $0.matches(link) ? $0 : nil }
-        return NetworkSnapshot(name: link.id, date: clock, link: link, neighbor: neighbor?.summary,
+        let freshAds = comparable && servicesDate.map { (0...900).contains(clock.timeIntervalSince($0)) } == true
+        let dates = [observed, map?.date, neighbor == nil ? nil : noticeDate, freshAds ? servicesDate : nil]
+        guard let date = dates.compactMap({ $0 }).max() else { return nil }
+        return NetworkSnapshot(name: link.id, date: date, link: link, neighbor: neighbor?.summary,
                                attachment: map?.attachment,
-                               services: comparable ? ads.map(\.id).sorted() : nil,
+                               services: freshAds ? ads.map(\.id).sorted() : nil,
                                infrastructure: map,
-                               interfaces: rows.filter { !$0.addresses.isEmpty }.map(\.id).sorted())
+                               interfaces: rows.filter { !$0.addresses.isEmpty }.map(\.id).sorted(),
+                               environmentID: environmentID, sessionID: sessionID, neighborDate: neighbor == nil ? nil : noticeDate,
+                               servicesDate: freshAds ? servicesDate : nil, linkDate: observed)
     }
     var differences: [NetworkSnapshot.Change] {
         guard let baseline = baseline, let snapshot = current else { return [] }
@@ -122,6 +162,9 @@ final class NetworkReview: ObservableObject {
         selection = ""
         baselines = []
         baselineID = nil
+        reference = nil
+        environmentID = nil
+        sessionID = UUID()
         storage = .temporary
         atlasExpanded = false
     }
@@ -129,7 +172,7 @@ final class NetworkReview: ObservableObject {
         generation = UUID()
         noticeRequest = nil
         inventory = nil
-        neighbor = nil
+        setNotice(nil, at: clock)
         focus = ""
         loadedURL = nil
         collapsedNodes = []
@@ -143,7 +186,7 @@ final class NetworkReview: ObservableObject {
         busy = false
         refreshAgain = false
         stale = true
-        resetSources()
+        endSession()
         watch.stop()
         timer?.invalidate()
         timer = nil
@@ -163,11 +206,10 @@ final class NetworkReview: ObservableObject {
         if selection != name {
             resetSources()
             selection = name
-            baselineID = baselines.last(where: { $0.link.id == name })?.id
         }
     }
     static func sourceChanged(from old: LinkState, to new: LinkState, map: PortMap?) -> Bool {
-        old.anchor != new.anchor || map?.matches(new) == false
+        old.anchor != new.anchor || old.media != new.media || map?.matches(new) == false
     }
 
     func refresh() {
@@ -187,8 +229,8 @@ final class NetworkReview: ObservableObject {
                     }
                 }
                 guard let list = snapshot else {
+                    if !self.stale { self.endSession() }
                     self.stale = true
-                    self.resetSources()
                     self.issue = "Could not refresh. The previous values may be stale."
                     return
                 }
@@ -196,18 +238,17 @@ final class NetworkReview: ObservableObject {
                 if self.issue?.hasPrefix("Could not refresh") == true { self.issue = nil }
                 let old = self.selected
                 self.rows = list
+                self.observed = Date()
                 if let desired = self.desired, list.contains(where: { $0.id == desired }) {
                     self.select(desired)
                 } else if self.selected == nil {
-                    self.select(list.first?.id ?? "")
+                    self.select(list.first(where: { $0.primary })?.id ?? list.first?.id ?? "")
                 }
                 self.desired = nil
-                if let old = old, let new = self.selected,
-                   Self.sourceChanged(from: old, to: new, map: self.inventory) {
-                    self.resetSources()
+                if let old = old, self.selected.map({ Self.sourceChanged(from: old, to: $0, map: self.inventory) }) ?? true {
+                    self.endSession()
                     self.issue = "Connection changed. Reopen network sources for the current link."
                 }
-                self.observed = Date()
                 self.onLinks?(list)
                 self.publish()
             }
@@ -237,6 +278,7 @@ final class NetworkReview: ObservableObject {
         ads = [LocalAd(name: "Archive NAS", kind: "File sharing", ip: "192.0.2.100")]
         if !all && choice != .service { ads.append(LocalAd(name: "Print station", kind: "Printer", ip: "192.0.2.50")) }
         adText = "Simulated advertisements"
+        servicesDate = clock
         comparable = true
         observed = clock
         onLinks?(rows)
@@ -275,12 +317,14 @@ final class NetworkReview: ObservableObject {
         browser.stop()
         browsing = on && active && !stale && !sample && selected != nil
         ads = []
+        servicesDate = nil
         comparable = false
         adText = "Browsing is off"
         guard browsing else { return }
         browser.start { [weak self] list, state, ready in
             self?.ads = list
             self?.adText = state
+            self?.servicesDate = ready ? Date() : nil
             self?.comparable = ready
             if ready { self?.publish() }
         }
@@ -294,11 +338,21 @@ final class NetworkReview: ObservableObject {
             DispatchQueue.main.async {
                 guard let self = self, token == self.noticeRequest else { return }
                 self.noticeRequest = nil
-                self.neighbor = value
+                self.setNotice(value, at: Date())
                 self.publish()
                 if value == nil { self.issue = "No unambiguous LLDP report. This requires an existing local lldpd service, lldpcli and an advertising neighbor." }
             }
         }
+    }
+    func display(_ reading: SourceReading, station: String) {
+        guard reading.environmentID == environmentID, reading.sessionID == sessionID,
+              let local = selected, reading.map.matches(local), !reading.map.isOld(at: clock), !stale else { return }
+        generation = UUID()
+        inventory = reading.map
+        focus = station
+        loadedURL = nil
+        collapsedNodes = []
+        logicalTopology = reading.map.links(at: station).contains { $0.evidence == "logical" }
     }
     func openReport(reload: Bool = false) {
         guard active, !sample, !stale, selected != nil else { return }
@@ -328,7 +382,7 @@ final class NetworkReview: ObservableObject {
                 guard let self = self, self.generation == token, let selected = self.selected else { return }
                 self.inventory = nil
                 self.loadedURL = nil
-                guard let map = value else {
+                guard var map = value else {
                     self.issue = "Cannot read map. Use a valid PortPilot v1 JSON file under 1 MiB."
                     return
                 }
@@ -336,7 +390,10 @@ final class NetworkReview: ObservableObject {
                     self.issue = "Map belongs to another interface or address. Choose the matching link and a current report."
                     return
                 }
+                map.scope = "file." + (map.scope ?? UUID().uuidString)
+                map.provider = "Imported report"
                 self.inventory = map
+                self.onMap?(map)
                 self.logicalTopology = map.links.contains { $0.evidence == "logical" }
                 self.focus = map.entry
                 self.loadedURL = url
@@ -351,11 +408,16 @@ final class NetworkReview: ObservableObject {
         guard active, !sample, !stale, let local = selected, local.anchor == anchor, map.matches(local),
               let data = try? JSONEncoder().encode(map), let valid = try? PortMap.decode(data) else { return false }
         generation = UUID()
+        let previousFocus = focus
+        let preserve = valid.scope != nil && valid.scope == inventory?.scope && valid.node(previousFocus) != nil
         inventory = valid
-        logicalTopology = valid.links.contains { $0.evidence == "logical" }
-        focus = valid.entry
+        onMap?(valid)
+        if !preserve {
+            logicalTopology = valid.links.contains { $0.evidence == "logical" }
+            focus = valid.entry
+            collapsedNodes = []
+        }
         loadedURL = nil
-        collapsedNodes = []
         issue = nil
         publish()
         return true
@@ -380,12 +442,12 @@ final class NetworkReview: ObservableObject {
         let title = clean(name, limit: 60)
         snapshot.name = title.isEmpty ? snapshot.link.id : title
         if store(baselines + [snapshot]) {
-            baselineID = snapshot.id
+            chooseReference(snapshot.id)
             page = .changes
         }
     }
     func forget() {
-        if store(baselines.filter { $0.id != baselineID }) { baselineID = nil }
+        if baselineID != nil && store(baselines.filter { $0.id != baselineID }) { chooseReference(nil) }
     }
     private func store(_ revised: [NetworkSnapshot]) -> Bool {
         if case .file(let file) = storage, !sample {

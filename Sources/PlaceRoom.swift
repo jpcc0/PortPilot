@@ -3,6 +3,7 @@ import SwiftUI
 struct PlaceRoom: View {
     @ObservedObject var app: Pilot
     @ObservedObject var network: NetworkReview
+    @State private var group: UUID?
     @State private var editing = false
     @State private var remove = false
     @State private var name = ""
@@ -18,6 +19,7 @@ struct PlaceRoom: View {
         app.book.places.first { $0.id == app.highlightedProfile } ?? suggested ?? app.book.places.last
     }
     func prepare(_ existing: SavedPlace? = nil) {
+        group = existing?.groupID
         name = existing?.name ?? ""
         label = existing?.label ?? ""
         note = existing?.note ?? ""
@@ -65,11 +67,7 @@ struct PlaceRoom: View {
         .alert("Delete this saved version?", isPresented: $remove) {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) {
-                guard let id = current?.id else { return }
-                app.book.places.removeAll { $0.id == id }
-                app.book.events.removeAll { $0.profileID == id }
-                app.highlightedProfile = nil
-                app.persistBook()
+                if let current { app.deletePlace(current) }
             }
         } message: { Text("Other versions, hardware approvals and network baselines will be retained.") }
     }
@@ -91,7 +89,7 @@ struct PlaceRoom: View {
                           expectedNetwork?.link == network.current?.link,
                           expectedNetwork?.infrastructure == network.current?.infrastructure,
                           expectedNetwork?.services == network.current?.services else { changed = true; return }
-                    app.savePlace(name, label: label, note: note)
+                    app.savePlace(name, label: label, note: note, versionOf: group)
                     editing = false
                 }.disabled(clean(name).isEmpty || app.problem != nil || app.loading || network.stale || changed)
                 .keyboardShortcut(.defaultAction)
@@ -106,6 +104,9 @@ struct PlaceRoom: View {
             HStack {
                 Text(item.name).font(.title2.bold())
                 Spacer()
+                if item.id != app.activePlace?.id || network.baselineID != nil {
+                    Button("Use this version") { app.activate(item) }
+                }
                 Button("Save new version…") { prepare(item) }
                 Button("Delete…") { remove = true }
             }
@@ -154,7 +155,7 @@ struct PlaceRoom: View {
 
     @ViewBuilder private func savedHistory(_ item: SavedPlace) -> some View {
                 Text("Observed since this version was saved").font(.headline)
-                ForEach(app.book.history(app.journal).filter { $0.date >= item.date }) { event in
+                ForEach(app.book.history(app.journal, in: item.groupID).filter { $0.date >= item.date }) { event in
                     Button {
                         app.highlightedIncident = event.id
                         app.go(.timeline)

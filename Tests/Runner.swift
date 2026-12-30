@@ -12,6 +12,9 @@ import Foundation
         try testAtlas()
         try testTelemetry()
         try testProviders()
+        try testConnection()
+        try testCases()
+        try testScopes()
         if CommandLine.arguments.contains("--live-check") { try liveCheck(); try testNetworkWatch(); try testLiveTelemetry() }
         print("PortPilot checks passed")
     }

@@ -181,15 +181,15 @@ struct NetworkWorkspace: View {
             }
             Divider()
             Text("Saved networks").font(.headline).padding(.horizontal, 8)
-            if state.baselines.isEmpty {
+            if state.scopedBaselines.isEmpty {
                 Text("Save a known connection to compare it later.").font(.callout).foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 3) {
-                        ForEach(Array(state.baselines.reversed())) { entry in
+                        ForEach(Array(state.scopedBaselines.reversed())) { entry in
                             Button {
-                                state.baselineID = entry.id
+                                state.chooseReference(entry.id)
                                 state.page = .changes
                             } label: {
                                 HStack {

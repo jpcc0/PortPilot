@@ -30,8 +30,10 @@ struct WorkspacePicker: View {
 extension Pilot {
     var bookTime: Date { demo ? max(time, network.clock, book.events.last?.date ?? .distantPast) : Date() }
     func persistBook() {
+        book.registerJournal(journal)
         guard !demo, let store = bookStore else { return }
         let cutoff = retention > 0 ? Date().addingTimeInterval(-Double(retention)*86400) : .distantPast
+        book.context?.prune(cutoff)
         book.trim(before: cutoff, hardware: journal)
         do { try store.save(book) }
         catch { warning = "Unable to save incident history. Check disk space and permissions." }
@@ -43,8 +45,9 @@ extension Pilot {
         let date = network.clock
         book.observeLinks(rows, at: date)
         var changed = before != book.events.count
-        for row in rows where row.id != network.selection && (row.primary || !row.addresses.isEmpty || book.prior[row.id] != nil) {
-            let value = NetworkSnapshot(name: row.id, date: date, link: row, interfaces: book.activeInterfaces)
+        for row in rows where row.id != network.selection && (row.primary || !row.addresses.isEmpty || book.previous(on: row.id) != nil) {
+            let value = NetworkSnapshot(name: row.id, date: date, link: row, interfaces: book.activeInterfaces,
+                                        environmentID: network.environmentID, sessionID: network.sessionID, linkDate: date)
             if recordSnapshot(value) { changed = true }
         }
         if let current = network.current, recordSnapshot(current) { changed = true }
@@ -55,16 +58,19 @@ extension Pilot {
         if recordSnapshot(snapshot) { publishNetworkFindings(from: before) }
     }
     private func recordSnapshot(_ snapshot: NetworkSnapshot) -> Bool {
-        let previous = book.prior[snapshot.link.id]
-        let baseline = network.baselines.last { $0.link.id == snapshot.link.id }
-        if let last = previous, last.link == snapshot.link, last.attachment == snapshot.attachment,
+        guard snapshot.environmentID == network.environmentID, snapshot.sessionID == network.sessionID else { return false }
+        if book.context == nil { book.context = ReviewContext(environmentID: network.environmentID, sessionID: network.sessionID) }
+        let previous = book.previous(on: snapshot.link.id)
+        let baseline = referenceFor(snapshot)
+        if let map = snapshot.infrastructure { book.context?.retain(map) }
+        if let last = previous, last.sessionID == snapshot.sessionID, last.link == snapshot.link, last.attachment == snapshot.attachment,
            last.infrastructure == snapshot.infrastructure, last.interfaces == snapshot.interfaces,
-           last.neighbor == snapshot.neighbor, last.services == snapshot.services { return false }
+           last.neighborDate == snapshot.neighborDate, last.neighbor == snapshot.neighbor, last.services == snapshot.services { return false }
         book.observeNetwork(snapshot, baseline: baseline)
         return true
     }
     private func publishNetworkFindings(from start: Int) {
-        let first = book.events.dropFirst(start).first { $0.level == .review }
+        let first = book.events.dropFirst(start).first { $0.level == .review && book.canAlert($0, at: bookTime) }
         persistBook()
         statusUpdate?()
         if notify && !demo && !transient, let first = first {
@@ -75,7 +81,7 @@ extension Pilot {
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "PortPilot.network", content: content, trigger: nil))
         }
     }
-    func savePlace(_ name: String, label: String, note: String) {
+    func savePlace(_ name: String, label: String, note: String, versionOf: UUID? = nil) {
         let title = clean(name, limit: 60)
         guard !title.isEmpty, problem == nil, !loading, !network.stale else { return }
         let records = journal.live.map { item -> Record in
@@ -83,13 +89,32 @@ extension Pilot {
             saved.device = item.device.archived
             return saved
         }
+        book.registerJournal(journal)
+        var context = book.context ?? ReviewContext()
+        let group = versionOf ?? UUID()
+        let available = context.currentReadings.filter { !$0.map.isOld(at: network.clock) }
+        if context.environmentID != group {
+            context.begin(group)
+            for reading in available { context.retain(reading.map) }
+        }
+        var snapshot = network.current
+        snapshot?.environmentID = group
+        snapshot?.sessionID = context.sessionID
+        if let map = snapshot?.infrastructure { context.retain(map) }
         let item = SavedPlace(name: title, label: clean(label, limit: 80), note: clean(note, limit: 500),
-                              date: bookTime, network: network.current, records: records)
+                              date: bookTime, network: snapshot, records: records,
+                              environmentID: group, sessionID: context.sessionID)
+        context.sourceReferences[item.id.uuidString] = context.currentReadings.filter { !$0.map.isOld(at: network.clock) }.map(\.id)
+        context.versions[context.key] = item.id
+        context.networks[context.key] = nil
+        book.context = context
+        network.configure(context, reference: item.network, invalidate: false)
         book.places.append(item)
         book.events.append(Incident(date: item.date, domain: .profile, level: .info, title: "Environment saved",
             subject: title, old: "Previous versions retained", new: "\(records.count) accessories · \(item.network?.link.id ?? "No interface")",
             evidence: "Explicit local action", confidence: "User reference", impact: "A comparison point has been recorded.",
-            advice: "Review future changes. A matching profile does not approve a device.", profileID: item.id))
+            advice: "Review future changes. A matching profile does not approve a device.", profileID: item.id,
+            environmentID: group, sessionID: context.sessionID))
         highlightedProfile = item.id
         persistBook()
     }

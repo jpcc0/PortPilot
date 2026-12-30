@@ -111,7 +111,7 @@ final class Pilot: ObservableObject {
 
     func start(demonstration: Bool, temporary: Bool = false) {
         transient = temporary
-        if !temporary {
+        if !temporary && !demonstration {
             let prefs = UserDefaults.standard
             prefs.register(defaults: ["count": true, "retention": 90])
             showInternal = prefs.bool(forKey: "internal")
@@ -119,12 +119,25 @@ final class Pilot: ObservableObject {
             retention = prefs.integer(forKey: "retention")
             notify = prefs.bool(forKey: "notifications")
         }
+        network.onReference = { [weak self] id in
+            guard let self, let key = self.book.context?.key else { return }
+            self.book.context?.networks[key] = id
+            self.persistBook()
+        }
+        network.onSession = { [weak self] id in
+            self?.book.context?.sessionID = id
+            self?.persistBook()
+        }
+        network.onMap = { [weak self] map in
+            self?.book.context?.retain(map)
+            self?.persistBook()
+        }
         network.onObservation = { [weak self] snapshot in self?.receive(snapshot) }
         network.onLinks = { [weak self] rows in self?.receiveLinks(rows) }
         if demonstration { sample() } else { live() }
     }
     func settings() {
-        guard !transient else { return }
+        guard !transient, !demo else { return }
         let prefs = UserDefaults.standard
         prefs.set(showInternal, forKey: "internal")
         prefs.set(showCount, forKey: "count")
@@ -134,6 +147,7 @@ final class Pilot: ObservableObject {
         if !demo && !loading && problem == nil { reconcile(lastDevices) }
     }
     func requestNotifications(_ enabled: Bool) {
+        guard !demo && !transient else { return }
         if !enabled { notify = false; settings(); return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] allowed, _ in
             DispatchQueue.main.async {
@@ -163,6 +177,7 @@ final class Pilot: ObservableObject {
             catch { warning = "Incident history could not be loaded. Original preserved. New observations are temporary." }
         }
         network.enter(demo: false, preferred: nil, persist: !transient)
+        startContext()
         monitor = Inventory()
         monitor?.start { [weak self] result in
             guard let self = self else { return }
@@ -219,7 +234,7 @@ final class Pilot: ObservableObject {
         }
         book.observeHardware(journal, at: time)
         let alerts = gate.alerts(journal)
-        if !demo && !transient && notify {
+        if !demo && !transient && notify && book.permitsNotifications(at: time) {
             for id in alerts {
                 let content = UNMutableNotificationContent()
                 content.title = "Review an accessory"
@@ -263,6 +278,7 @@ final class Pilot: ObservableObject {
         select(journal.live.first)
         book.observeHardware(journal, at: time)
         network.enter(demo: true, preferred: nil, persist: false)
+        startContext()
         statusUpdate?()
     }
     var nextTitle: String {
@@ -373,7 +389,10 @@ final class Pilot: ObservableObject {
             if !demo && !transient && (!clearedNetworks || bookStore == nil || store == nil) {
                 warning = "Some saved history was unreadable or could not be cleared. Check Application Support/PortPilot."
             }
+            do { try bookStore?.delete() }
+            catch { warning = "Unable to remove incident history. Check storage permissions." }
             network.resetSources()
+            startContext()
             persistBook()
             selectedReset()
             if demo { sample() } else { reconcile(lastDevices) }
