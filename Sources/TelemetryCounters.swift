@@ -24,6 +24,9 @@ struct TelemetryCounters: Equatable {
     }
 
     static func read(_ name: String) -> Self? {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         guard LocalLinks.validName(name) else { return nil }
         let index = if_nametoindex(name)
         guard index > 0, index <= UInt16.max else { return nil }

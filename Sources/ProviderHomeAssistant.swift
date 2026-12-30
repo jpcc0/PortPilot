@@ -102,6 +102,9 @@ enum HomeAssistantInventory {
     }
 
     static func file(_ url: URL) async throws -> ProviderInventory {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         try Task.checkCancellation()
         guard url.isFileURL, try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
             throw ProviderIssue.format

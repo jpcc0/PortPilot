@@ -175,9 +175,13 @@ struct IncidentRoom: View {
 
     private func controls(_ count: Int) -> some View {
         HStack(spacing: 14) {
-            Picker("History", selection: $scope) {
-                ForEach(HistoryScope.allCases, id: \.self) { option in Text(option.rawValue).tag(option) }
-            }.labelsHidden().frame(width: 184)
+            Menu {
+                Picker("History", selection: $scope) {
+                    ForEach(HistoryScope.allCases, id: \.self) { option in Text(option.rawValue).tag(option) }
+                }.labelsHidden()
+            } label: {
+                Label(scope.rawValue, systemImage: "folder")
+            }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("History · " + scope.rawValue)
             Button { filtering.toggle() } label: {
                 Label(filtered ? "Filtered" : "Filter", systemImage: filtered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
             }.popover(isPresented: $filtering) { filters }
@@ -450,7 +454,7 @@ private struct EvidenceSheet: View {
                         Text(row.title).fontWeight(row.id == entry.id ? .semibold : .regular).multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                     }.contentShape(Rectangle())
-                }.buttonStyle(.plain).foregroundColor(row.id == entry.id ? .primary : .accentColor)
+                }.buttonStyle(.plain).foregroundColor(row.id == entry.id ? .primary : .blue)
                     .disabled(row.id == entry.id)
                     .accessibilityLabel(app.stamp(row.date) + " " + row.subject + " " + row.title)
             }

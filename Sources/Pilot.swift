@@ -11,6 +11,7 @@ enum Dialog: String, Identifiable {
 final class Pilot: ObservableObject {
     @Published var journal = Journal()
     @Published var room: Workspace = .connection
+    @Published var highlightedDevice: String?
     @Published var securitySection: String?
     @Published var savedView = false
     @Published var portFocus = "mac"
@@ -123,27 +124,25 @@ final class Pilot: ObservableObject {
 
     func start(demonstration: Bool, temporary: Bool = false) {
         transient = temporary
-        if !temporary && !demonstration {
-            let prefs = UserDefaults.standard
-            prefs.register(defaults: ["count": true, "retention": 90])
-            showInternal = prefs.bool(forKey: "internal")
-            showCount = prefs.bool(forKey: "count")
-            retention = prefs.integer(forKey: "retention")
-            notify = prefs.bool(forKey: "notifications")
-        }
         replay.onRate = { [weak self] in self?.statusUpdate?() }
         network.onReference = { [weak self] id in
             guard let self, let key = self.book.context?.key else { return }
+            self.checkStatus = nil
+            self.savedView = false
             self.book.context?.networks[key] = id
             self.persistBook()
         }
         network.onSession = { [weak self] id in
+            self?.checkStatus = nil
             self?.book.context?.sessionID = id
             self?.persistBook()
         }
         network.onMap = { [weak self] map in
-            self?.book.context?.retain(map)
-            self?.persistBook()
+            guard let self, let date = map.date else { return false }
+            let newer = self.book.context?.currentReadings.contains { $0.map.sharesScope(with: map) && $0.date > date } == true
+            self.book.context?.retain(map)
+            self.persistBook()
+            return !newer
         }
         network.onObservation = { [weak self] snapshot in self?.receive(snapshot) }
         network.onLinks = { [weak self] rows in self?.receiveLinks(rows) }
@@ -164,16 +163,28 @@ final class Pilot: ObservableObject {
         if !enabled { notify = false; settings(); return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] allowed, _ in
             DispatchQueue.main.async {
-                self?.notify = allowed
-                self?.settings()
-                if !allowed { self?.warning = "Notifications denied. Allow PortPilot in System Settings → Notifications." }
+                guard let self, !self.demo, !self.transient else { return }
+                self.notify = allowed
+                self.settings()
+                if !allowed { self.warning = "Notifications denied. Allow PortPilot in System Settings → Notifications." }
             }
         }
     }
     func live() {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         reset()
         demo = false
         room = .connection
+        if !transient {
+            let prefs = UserDefaults.standard
+            prefs.register(defaults: ["count": true, "retention": 90])
+            showInternal = prefs.bool(forKey: "internal")
+            showCount = prefs.bool(forKey: "count")
+            retention = prefs.integer(forKey: "retention")
+            notify = prefs.bool(forKey: "notifications")
+        }
         loading = true
         if !transient {
             do {
@@ -214,6 +225,8 @@ final class Pilot: ObservableObject {
         monitor?.stop()
         monitor = nil
         timer?.invalidate()
+        do { try bookStore?.flush() }
+        catch { warning = "Unable to save incident history. Check disk space and permissions." }
     }
     func gap(_ reason: String) {
         guard !demo else { return }
@@ -264,6 +277,7 @@ final class Pilot: ObservableObject {
     }
     private func reset() {
         stop()
+        highlightedDevice = nil
         labID = nil
         officeID = nil
         checkStatus = nil
@@ -292,6 +306,19 @@ final class Pilot: ObservableObject {
         unplugged = false; replugged = nil
     }
     func sample() {
+        if !demo, let store = bookStore {
+            // Don't discard the only in-memory copy when the previous write
+            // failed. Retry once so correcting disk space and trying again works.
+            do { try store.flush() }
+            catch {
+                persistBook()
+                do { try store.flush() }
+                catch {
+                    warning = "Couldn’t save incident history. Check disk space and permissions before switching to the sample."
+                    return
+                }
+            }
+        }
         if !demo { previousSelection = selection }
         ejectTarget = nil; approving = []
         reset()
@@ -414,8 +441,10 @@ final class Pilot: ObservableObject {
             if !demo && !transient && (!clearedNetworks || bookStore == nil || store == nil) {
                 warning = "Some saved history was unreadable or could not be cleared. Check Application Support/PortPilot."
             }
-            do { try bookStore?.delete() }
-            catch { warning = "Unable to remove incident history. Check storage permissions." }
+            if !demo && !transient {
+                do { try bookStore?.delete() }
+                catch { warning = "Unable to remove incident history. Check storage permissions." }
+            }
             network.resetSources()
             startContext()
             persistBook()
@@ -487,3 +516,22 @@ extension Device {
         return "cable.connector"
     }
 }
+
+#if TESTING
+/// The sample regression enables this before starting an ordinary, non-temporary
+/// demo. Fail at the boundary, before any side effect can reach the user's Mac.
+enum LiveAccess {
+    private static let lock = NSLock()
+    private static var permitted = true
+    static func allow(_ enabled: Bool) {
+        lock.lock()
+        permitted = enabled
+        lock.unlock()
+    }
+    static func check(file: StaticString = #fileID, line: UInt = #line) {
+        lock.lock()
+        defer { lock.unlock() }
+        precondition(permitted, "Live access in sample mode", file: file, line: line)
+    }
+}
+#endif

@@ -16,6 +16,20 @@ extension PortMap {
         fileprivate var current: Link?
     }
 
+    private var switches: Set<String> {
+        Set(nodes.filter { ["switch", "managed switch", "unmanaged switch"].contains($0.role.lowercased()) }.map(\.id))
+    }
+
+    // A rate on a switch trunk belongs to the exact pair of reported sockets.
+    // Comparing by device IDs alone would mix up parallel links.
+    fileprivate var uplinks: [String: [Link]] {
+        let units = switches.subtracting(nodes.filter { $0.ambiguous == true }.map(\.id))
+        return Dictionary(grouping: links.filter { $0.reported && units.contains($0.a) && units.contains($0.b) }) { link in
+            let ids = [link.a, link.b].sorted()
+            return [ids[0], link.port(ids[0]), ids[1], link.port(ids[1])].joined(separator: "\u{1f}")
+        }
+    }
+
     // Use station IDs and the client's interface, never the display name, IP or
     // direction of a diagram edge. A switch-to-switch path isn't a client.
     private struct Index {
@@ -24,9 +38,7 @@ extension PortMap {
         var conflicting = Set<Socket>()
 
         init(_ map: PortMap) {
-            let switches = Set(map.nodes.filter {
-                ["switch", "managed switch", "unmanaged switch"].contains($0.role.lowercased())
-            }.map(\.id))
+            let switches = map.switches
             let ambiguous = Set(map.nodes.filter { $0.ambiguous == true }.map(\.id))
             let uplinks = Set((map.ports ?? []).filter { $0.uplink == true }.map { Socket(device: $0.device, name: $0.name) })
             var occupants = [Socket: Set<Socket>]()
@@ -109,7 +121,11 @@ struct SnapshotComparison {
     var missing = Set<String>()
 
     mutating func compare(_ field: String, _ old: String?, _ new: String?, key: String? = nil) {
-        guard let old, let new, !old.isEmpty, !new.isEmpty else { return }
+        guard let old, !old.isEmpty else { return }
+        guard let new, !new.isEmpty else {
+            if key != nil { missing.insert((field.components(separatedBy: " · ").first ?? field).lowercased()) }
+            return
+        }
         if old == new { confirmed.insert(key ?? field) }
         else { changes.append(.init(field: field, old: old, new: new, key: key)) }
     }
@@ -135,6 +151,19 @@ struct SnapshotComparison {
             [now.provider ?? "", now.scope ?? "", property, id, nic].joined(separator: "\u{1f}")
         }
         if shared {
+            let earlier = old.uplinks, latest = now.uplinks
+            for pair in earlier.keys.sorted() {
+                guard let a = earlier[pair], let b = latest[pair], a.count == 1, b.count == 1 else {
+                    missing.insert("switch uplink")
+                    continue
+                }
+                let first = a[0], last = b[0]
+                let label = [last.a, last.b].sorted().map { id in
+                    (after[id]?.first?.name ?? "Switch") + " · " + last.port(id)
+                }.joined(separator: " ↔ ")
+                compare("VLAN · " + label, first.vlan, last.vlan, key: key("uplink vlan", pair))
+                compare("Port speed · " + label, first.speed, last.speed, key: key("uplink speed", pair))
+            }
             for id in Set(before.keys).union(after.keys).sorted() {
                 let earlier = before[id] ?? [], latest = after[id] ?? []
                 guard earlier.count <= 1, latest.count <= 1, earlier.first?.ambiguous != true,
@@ -147,6 +176,10 @@ struct SnapshotComparison {
                     compare("VLAN · " + b.name, a.vlan, b.vlan, key: key("vlan", id))
                 } else if exhaustive, let b = latest.first {
                     changes.append(.init(field: "Infrastructure added", old: "Absent from report", new: b.name, key: presence))
+                } else if let b = latest.first {
+                    // A newly visible record is positive evidence, even when the
+                    // API cannot guarantee that either list is exhaustive.
+                    changes.append(.init(field: "Newly observed device", old: "Not in previous report", new: b.name, key: presence))
                 } else if exhaustive, let a = earlier.first {
                     changes.append(.init(field: "Missing from inventory", old: a.name, new: "Absent from report", key: presence))
                 }

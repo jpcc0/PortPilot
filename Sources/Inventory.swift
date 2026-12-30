@@ -29,6 +29,9 @@ final class Inventory {
     }
 
     func start(_ receive: @escaping (Result<[Device], Error>) -> Void) {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         stop()
         let worker = Monitor(makeSession: makeSession)
         monitor = worker

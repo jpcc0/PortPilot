@@ -102,7 +102,7 @@ struct Incident: Codable, Identifiable {
         case "IPv4 / prefix", "IPv6 / prefix", "Address method":
             level = .notice
             impact = "DHCP renewal or a privacy address may explain the change."
-        case "Reported switch port", "LLDP neighbor", "Port assignment", "Port assignment added", "Port assignment removed", "VLAN", "Availability", "Firmware", "Port speed", "Infrastructure added", "Missing from inventory":
+        case "Reported switch port", "LLDP neighbor", "Port assignment", "Port assignment added", "Port assignment removed", "VLAN", "Availability", "Firmware", "Port speed", "Infrastructure added", "Newly observed device", "Missing from inventory":
             domain = .infrastructure
             evidence = name == "LLDP neighbor" ? "LLDP report" : "Infrastructure report · " + (state.infrastructure?.observed ?? "No timestamp")
             confidence = "Reported association"
@@ -115,9 +115,13 @@ struct Incident: Codable, Identifiable {
             case "VLAN":
                 impact = "Network access can differ between VLANs."
                 advice = "Verify the port profile and expected VLAN with the switch administrator."
-            case "Infrastructure added":
-                impact = "The source lists another device. This does not establish a physical connection."
+            case "Infrastructure added", "Newly observed device":
+                impact = "Another device is visible in this report. Source permissions or coverage can change what is shown."
                 advice = "Check the inventory and any recently paired devices with the owner."
+                if state.infrastructure?.provider?.hasPrefix("Home Assistant") == true {
+                    impact = "Home Assistant now lists this item. A bridge or permission change can expose it without a new Ethernet connection."
+                    advice = "Compare the device and bridge in Home Assistant with the owner’s recent pairings."
+                }
             case "Missing from inventory":
                 impact = "The device is absent from this report. Its reachability is unknown."
             case "Port speed":
@@ -128,12 +132,19 @@ struct Incident: Codable, Identifiable {
             }
         default: break
         }
-        let standalone = ["New advertisement", "Service no longer seen", "Infrastructure added", "Missing from inventory"]
+        let standalone = ["New advertisement", "Service no longer seen", "Infrastructure added", "Missing from inventory",
+                          "Newly observed device", "Port assignment added", "Port assignment removed"]
+        let subject: String
+        switch name {
+        case "Infrastructure added", "Newly observed device": subject = change.new
+        case "Missing from inventory": subject = change.old
+        default: subject = target.isEmpty ? state.link.id : target
+        }
         let map = domain == .infrastructure && name != "LLDP neighbor" ? state.infrastructure : nil
         let observed = map?.date ?? (name == "LLDP neighbor" ? state.neighborDate :
             (domain == .network && evidence.hasPrefix("Bonjour") ? state.servicesDate : nil))
         return Incident(date: state.date, domain: domain, level: level, title: standalone.contains(name) ? name : name + " changed",
-                        subject: target.isEmpty ? state.link.id : target, old: change.old, new: change.new,
+                        subject: subject, old: change.old, new: change.new,
                         evidence: evidence + " · " + source, confidence: confidence, impact: impact, advice: advice,
                         interfaceID: state.link.id, field: change.key ?? change.field,
                         sourceDate: observed ?? state.linkDate ?? state.date, sourceScope: map?.scope)
@@ -512,6 +523,9 @@ struct Casebook: Codable {
         let retained = Set(events.map { $0.id.uuidString } + hardware.events.map { $0.id.uuidString })
         marks = marks.filter { retained.contains($0.key) }
         journalScopes = journalScopes?.filter { retained.contains($0.key) }
+        let retainedHardware = Set(events.lazy.filter { $0.domain == .hardware }.map(\.key))
+        activeHardware.formIntersection(retainedHardware)
+        activeByEnvironment = activeByEnvironment?.mapValues { $0.intersection(retainedHardware) }
         let known = Set(hardware.records.map { $0.id.uuidString })
         policies = policies?.mapValues { saved in
             var policy = saved
@@ -534,56 +548,5 @@ struct Casebook: Codable {
         }.sorted { $0.1 > $1.1 }
         guard let first = candidates.first, first.1 >= 2, candidates.dropFirst().first?.1 != first.1 else { return nil }
         return first.0
-    }
-}
-
-struct IncidentStore {
-    let url: URL
-    private var mirror: URL { url.appendingPathExtension("recovery") }
-    private struct Document: Codable {
-        var version: Int
-        var book: Casebook
-    }
-    private struct Header: Decodable { let version: Int? }
-    enum StorageError: Error { case unsupportedVersion }
-
-    private func decode(_ bytes: Data) throws -> Casebook {
-        let decoder = JSONDecoder()
-        switch try decoder.decode(Header.self, from: bytes).version {
-        case nil: return try decoder.decode(Casebook.self, from: bytes)
-        case 2: return try decoder.decode(Document.self, from: bytes).book
-        default: throw StorageError.unsupportedVersion
-        }
-    }
-
-    func read() throws -> Casebook {
-        guard FileManager.default.fileExists(atPath: url.path) else { return Casebook() }
-        do { return try decode(Data(contentsOf: url)) }
-        catch is DecodingError {
-            // Preserve the original until the next explicit save. Never downgrade
-            // a future version, bypass permission errors or undo a deletion.
-            return try decode(Data(contentsOf: mirror))
-        }
-    }
-
-    func save(_ data: Casebook) throws {
-        let bytes = try JSONEncoder().encode(Document(version: 2, book: data))
-        // The recovery file mirrors the current revision. A previous revision
-        // could resurrect a forgotten record if a write were interrupted.
-        try removeIfPresent(mirror)
-        for target in [url, mirror] {
-            try bytes.write(to: target, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
-        }
-    }
-
-    private func removeIfPresent(_ target: URL) throws {
-        do { try FileManager.default.removeItem(at: target) }
-        catch CocoaError.fileNoSuchFile {}
-    }
-
-    func delete() throws {
-        try removeIfPresent(mirror)
-        try removeIfPresent(url)
     }
 }

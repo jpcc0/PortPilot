@@ -212,6 +212,9 @@ enum ProviderKeychain {
     // Empty means the original per-provider account from 1.2. Fetch names only
     // on request, without reading passwords or contacting an endpoint.
     static func labels(_ kind: ProviderKind) async throws -> [String] {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         try Task.checkCancellation()
         var query = item(kind, label: nil)
         query[kSecAttrAccount as String] = nil
@@ -235,6 +238,9 @@ enum ProviderKeychain {
     }
 
     static func save(_ credential: ProviderCredential) async throws {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         let selector = item(credential.profile.kind, label: credential.profile.label)
         try Task.checkCancellation()
         let data = try JSONEncoder().encode(credential)
@@ -249,6 +255,9 @@ enum ProviderKeychain {
     }
 
     static func load(_ kind: ProviderKind, label: String?) async throws -> ProviderCredential {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         try Task.checkCancellation()
         var query = item(kind, label: label)
         query[kSecReturnData as String] = true
@@ -263,6 +272,9 @@ enum ProviderKeychain {
     }
 
     static func forget(_ kind: ProviderKind, label: String?) async throws {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         try Task.checkCancellation()
         let status = SecItemDelete(item(kind, label: label) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw ProviderIssue.keychain }
@@ -296,6 +308,9 @@ final class ProviderHTTP: NSObject, URLSessionTaskDelegate {
     }
 
     static func ephemeralSession() -> URLSession {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil

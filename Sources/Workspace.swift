@@ -29,12 +29,14 @@ extension Pilot {
     var bookTime: Date { demo ? max(time, network.clock, book.events.last?.date ?? .distantPast) : Date() }
     func persistBook() {
         book.registerJournal(journal)
-        guard !demo, let store = bookStore else { return }
+        guard !demo, !transient, let store = bookStore else { return }
         let cutoff = retention > 0 ? Date().addingTimeInterval(-Double(retention)*86400) : .distantPast
         book.context?.prune(cutoff)
         book.trim(before: cutoff, hardware: journal)
-        do { try store.save(book) }
-        catch { warning = "Unable to save incident history. Check disk space and permissions." }
+        store.enqueue(book) { [weak self, weak store] in
+            guard let self, let store, self.bookStore === store, !self.demo else { return }
+            self.warning = "Unable to save incident history. Check disk space and permissions."
+        }
     }
     func receiveLinks(_ rows: [LinkState]) {
         // Reconcile a batch before writing or notifying. A route switch may
@@ -64,6 +66,7 @@ extension Pilot {
         if let last = previous, last.sessionID == snapshot.sessionID, last.link == snapshot.link, last.attachment == snapshot.attachment,
            last.infrastructure == snapshot.infrastructure, last.interfaces == snapshot.interfaces,
            last.neighborDate == snapshot.neighborDate, last.neighbor == snapshot.neighbor, last.services == snapshot.services { return false }
+        if snapshot.link.id == network.selection { checkStatus = nil }
         book.observeNetwork(snapshot, baseline: baseline)
         return true
     }

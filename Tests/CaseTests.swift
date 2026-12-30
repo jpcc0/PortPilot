@@ -232,6 +232,106 @@ func testCases() throws {
             check(!serialized.contains(secret), "No raw device or environment metadata in incident report")
         }
     }
+    var visibleDevice = good
+    visibleDevice.infrastructure = reportA.infrastructure
+    visibleDevice.infrastructure?.provider = "Home Assistant"
+    let visibility = Incident.network(.init(field: "Newly observed device", old: "Not in previous report", new: "Lamp"),
+                                      state: visibleDevice, source: "Previous observation")
+    check(visibility.domain == .infrastructure && visibility.subject == "Lamp" &&
+          visibility.impact.contains("bridge"), "IoT visibility has a limited physical interpretation")
+
+    // In-flight writes cannot overtake a later delete or revive old records.
+    let destination = root.appendingPathComponent("ordered.json")
+    let ordered = IncidentStore(url: destination)
+    var queued = migrated
+    for n in 1...80 {
+        queued.places[0].name = "Revision \(n)"
+        ordered.enqueue(queued)
+    }
+    queued.places[0].name = "Unsaved revision"
+    try ordered.flush()
+    check(try ordered.read().places.first?.name == "Revision 80", "Snapshots are immutable and ordered")
+    let mirror = destination.appendingPathExtension("recovery")
+    let primaryData = try Data(contentsOf: destination)
+    check(try Data(contentsOf: mirror) == primaryData, "Recovery snapshot matches latest primary")
+    for file in [destination, mirror] {
+        let attrs = try FileManager.default.attributesOfItem(atPath: file.path)
+        check((attrs[.posixPermissions] as? NSNumber)?.intValue == 0o600, "Private file permissions")
+    }
+    ordered.enqueue(trail)
+    try ordered.delete()
+    try ordered.flush()
+    check(!FileManager.default.fileExists(atPath: destination.path), "Deletion ordered after pending write")
+    check(!FileManager.default.fileExists(atPath: mirror.path), "Delete recovery too")
+    try primaryData.write(to: mirror, options: .atomic)
+    check(try ordered.read().places.isEmpty, "Orphan mirror cannot undo primary deletion")
+    try ordered.delete()
+
+    let blocked = root.appendingPathComponent("missing-folder", isDirectory: true)
+    let blockedStore = IncidentStore(url: blocked.appendingPathComponent("cases"))
+    var failuresReported = 0
+    blockedStore.enqueue(migrated) {
+        if Thread.isMainThread { failuresReported += 1 }
+    }
+    do { try blockedStore.flush(); check(false, "Write failure reaches flush") } catch {}
+    RunLoop.main.run(until: Date().addingTimeInterval(0.025))
+    check(failuresReported == 1, "Report latest failed write on main")
+    blockedStore.enqueue(migrated) { failuresReported += 1 }
+    do { try blockedStore.flush(); check(false, "Second simulated storage failure") } catch {}
+    try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: false)
+    blockedStore.enqueue(migrated)
+    try blockedStore.flush()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.025))
+    check(failuresReported == 1, "Ignore superseded failure after recovery")
+    check(try blockedStore.read().places.first?.name == "Before upgrade", "Retry succeeded")
+    try blockedStore.delete()
+    let unexpected = IncidentStore(url: blocked)
+    do { try unexpected.delete(); check(false, "Never remove a directory at the history path") }
+    catch IncidentStore.StorageError.unexpectedFileType {}
+    try verifyPilotWriter(parent: root, live: migrated)
     if !failures.isEmpty { throw CaseRegression(description: failures.joined(separator: " / ")) }
-    print("PASS scoped event deduplication, DNS recovery, reference absence and v1 storage recovery")
+    print("PASS scoped incidents, notification controls, DNS recovery, redacted rechecks, upgrade, serialized writes, deletion and sample isolation")
+}
+
+// Exercise sample and shutdown boundaries without starting hardware, network or
+// Keychain access. Both writers are confined to the isolated test directory.
+private func verifyPilotWriter(parent: URL, live: Casebook) throws {
+    let pilot = Pilot()
+    let folder = parent.appendingPathComponent("switch-test", isDirectory: true)
+    let file = IncidentStore(url: folder.appendingPathComponent("cases"))
+    pilot.book = live
+    pilot.bookStore = file
+    pilot.persistBook()
+    pilot.sample()
+    guard !pilot.demo, pilot.warning != nil, pilot.book.places.first?.id == live.places.first?.id else {
+        throw CaseRegression(description: "Preserve unsaved history after a failed flush")
+    }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    pilot.sample()
+    guard pilot.demo, pilot.bookStore == nil, pilot.book.places.isEmpty,
+          try file.read().places.first?.id == live.places.first?.id else {
+        throw CaseRegression(description: "Switch after a successful retry and flush")
+    }
+    let frozen = try Data(contentsOf: file.url)
+    pilot.bookStore = file // Even an accidentally retained handle must not receive sample writes.
+    LiveAccess.allow(false)
+    pilot.advance()
+    pilot.persistBook()
+    pilot.confirm(.clear)
+    pilot.stop()
+    LiveAccess.allow(true)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.025))
+    guard try Data(contentsOf: file.url) == frozen, pilot.warning == nil else {
+        throw CaseRegression(description: "Late failures and demo activity cannot mutate another session")
+    }
+    let closing = Pilot()
+    closing.bookStore = file
+    closing.book = live
+    closing.book.places[0].name = "Closing"
+    closing.persistBook()
+    closing.stop()
+    let opened = try IncidentStore(url: file.url).read()
+    guard opened.places.first?.name == "Closing" else {
+        throw CaseRegression(description: "Termination flushes the latest live revision")
+    }
 }

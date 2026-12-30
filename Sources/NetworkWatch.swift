@@ -17,6 +17,9 @@ final class NetworkWatch {
     }
 
     func start(_ update: @escaping () -> Void) {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         stop()
         let target = Context(self)
         var context = SCDynamicStoreContext(version: 0, info: Unmanaged.passUnretained(target).toOpaque(),

@@ -148,6 +148,39 @@ func testScopes() throws {
     right.servicesDate = nil
     check(right.changes(from: left).isEmpty && right.unavailable(from: left).contains("Bonjour"),
           "Undated Bonjour cannot prove disappearance")
+    var smart = base
+    smart.provider = "Home Assistant"
+    smart.nodes = [mac, .init(id: "bridge", name: "Hub", role: "bridge")]
+    smart.links = []
+    let controller = try snapshot(smart, "smart-home", complete: false)
+    smart.nodes.append(.init(id: "light", name: "Lamp", role: "device", area: "Desk"))
+    smart.links = [.init(a: "bridge", portA: "Bridge", b: "light", portB: "Via", evidence: "logical")]
+    let lamp = try snapshot(smart, "smart-home", complete: false)
+    let seen = lamp.changes(from: controller)
+    check(seen.map(\.field) == ["Newly observed device"] && seen.first?.new == "Lamp",
+          "Permission-limited inventories can positively observe an additional IoT record")
+    check(controller.changes(from: lamp).isEmpty, "A visibility change cannot prove the IoT record was removed")
+    let lampKey = seen.first?.key ?? ""
+    check(!lampKey.isEmpty && !controller.confirmedFields(from: controller).contains(lampKey) &&
+          !lamp.confirmedFields(from: controller).contains(lampKey),
+          "Returning to a partial inventory does not verify a new record was removed")
+    check(try snapshot(smart, "other-home", complete: false).changes(from: controller).isEmpty,
+          "IoT observations cannot cross installations")
+    var trunk = base
+    trunk.links.append(.init(a: "lab", portA: "16", b: "core", portB: "04", evidence: "lldp",
+                             speed: "10 Gb/s", vlan: "10", trunk: true))
+    let uplink = try snapshot(trunk)
+    trunk.links[1] = .init(a: "core", portA: "04", b: "lab", portB: "16", evidence: "lldp",
+                           speed: "1 Gb/s", vlan: "20", trunk: true)
+    let metrics = try snapshot(trunk).changes(from: uplink)
+    check(metrics.count == 2 && metrics.contains { $0.field.hasPrefix("Port speed") } &&
+          metrics.contains { $0.field.hasPrefix("VLAN") }, "Reported uplink metrics survive edge reversal")
+    trunk.links[1].portA = "05"
+    check(try snapshot(trunk).changes(from: uplink).isEmpty, "Different switch uplinks are not client moves")
+    var absent = upgrade
+    absent.nodes[3].firmware = nil
+    check(try snapshot(absent).unavailable(from: snapshot(upgrade)).contains("firmware"),
+          "A lost firmware observation must appear as unavailable")
     if !failures.isEmpty { throw ScopeFailures(description: failures.joined(separator: " | ")) }
     print("PASS scoped inventory, independent local metrics and reported port moves")
 }

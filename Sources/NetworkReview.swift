@@ -24,7 +24,7 @@ final class NetworkReview: ObservableObject {
     @Published private(set) var reference: NetworkSnapshot?
     var onReference: ((UUID?) -> Void)?
     var onSession: ((UUID) -> Void)?
-    var onMap: ((PortMap) -> Void)?
+    var onMap: ((PortMap) -> Bool)?
     var neighbor: SwitchNotice? {
         guard let date = noticeDate, (0...900).contains(clock.timeIntervalSince(date)) else { return nil }
         return notice
@@ -34,7 +34,13 @@ final class NetworkReview: ObservableObject {
         noticeDate = value == nil ? nil : date
     }
     func configure(_ context: ReviewContext, reference: NetworkSnapshot?, invalidate: Bool) {
-        if invalidate { resetSources() }
+        if invalidate {
+            afterRefresh = nil
+            session = UUID()
+            busy = false
+            refreshAgain = false
+            resetSources()
+        }
         sessionID = context.sessionID
         environmentID = context.environmentID
         baselineID = context.approved
@@ -133,6 +139,9 @@ final class NetworkReview: ObservableObject {
     }
 
     func restoreBaselines(at file: URL?) {
+        #if TESTING
+        LiveAccess.check()
+        #endif
         do {
             guard let file = file else { throw CocoaError(.fileReadUnknown) }
             let stored: [NetworkSnapshot]
@@ -188,6 +197,7 @@ final class NetworkReview: ObservableObject {
     }
     func pause() {
         guard active, !sample, !paused else { return }
+        afterRefresh = nil
         paused = true
         session = UUID()
         busy = false
@@ -212,6 +222,7 @@ final class NetworkReview: ObservableObject {
     func select(_ name: String, explicit: Bool = true) {
         if explicit { preferredRoute = false }
         if selection != name {
+            if explicit { afterRefresh = nil }
             resetSources()
             selection = name
         }
@@ -323,7 +334,8 @@ final class NetworkReview: ObservableObject {
         guard !station.isEmpty else { return }
         var map = PortMap(version: 1, observed: ISO8601DateFormatter().string(from: clock), interface: local.id,
                           nodes: [.init(id: "mac", name: "This Mac", role: "computer", ip: ip),
-                                  .init(id: "manual", name: station, role: "unmanaged")], links: [])
+                                  .init(id: "manual", name: station, role: "unmanaged")], links: [],
+                          scope: "manual." + UUID().uuidString, provider: "Your label")
         map.links.append(.init(a: "mac", portA: local.id, b: "manual", portB: jack.isEmpty ? "Unknown" : jack, evidence: "manual"))
         if acceptController(map, anchor: local.anchor) { focus = "manual" }
     }
@@ -394,8 +406,6 @@ final class NetworkReview: ObservableObject {
             } catch { value = nil }
             DispatchQueue.main.async {
                 guard let self = self, self.generation == token, let selected = self.selected else { return }
-                self.inventory = nil
-                self.loadedURL = nil
                 guard var map = value else {
                     self.issue = "Cannot read map. Use a valid PortPilot v1 JSON file under 1 MiB."
                     return
@@ -406,26 +416,22 @@ final class NetworkReview: ObservableObject {
                 }
                 map.scope = "file." + (map.scope ?? UUID().uuidString)
                 map.provider = "Imported report"
-                self.inventory = map
-                self.onMap?(map)
-                self.logicalTopology = map.links.contains { $0.evidence == "logical" }
-                self.focus = map.entry
-                self.loadedURL = url
-                self.collapsedNodes = []
-                self.publish()
-                self.issue = nil
+                if self.acceptController(map, anchor: selected.anchor) { self.loadedURL = url }
             }
         }
     }
     @discardableResult
     func acceptController(_ map: PortMap, anchor: String) -> Bool {
         guard active, !sample, !stale, let local = selected, local.anchor == anchor, map.matches(local) else { return false }
+        guard onMap?(map) != false else {
+            issue = "A newer reading is already open. The earlier report is in Inventory → History."
+            return false
+        }
         let valid = map
         generation = UUID()
         let previousFocus = focus
         let preserve = valid.scope != nil && valid.scope == inventory?.scope && valid.node(previousFocus) != nil
         inventory = valid
-        onMap?(valid)
         if !preserve {
             logicalTopology = valid.links.contains { $0.evidence == "logical" }
             focus = valid.entry

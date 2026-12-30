@@ -42,8 +42,8 @@ struct TimelineReport: Encodable {
             "Approved accessory absent", "New advertisement", "Service no longer seen", "Firewall changed", "Wi-Fi security changed",
             "Firmware changed", "Availability changed", "Switch information received", "Interface has an address",
             "Interface no longer addressed", "Environment saved", "Primary interface", "VPN changed", "MTU changed",
-            "Connection rechecked", "Inventory received", "Port assignment changed", "Port assignment removed changed",
-            "Port assignment added changed", "Port speed changed", "Infrastructure added", "Missing from inventory",
+            "Connection rechecked", "Inventory received", "Port assignment changed", "Port assignment removed",
+            "Port assignment added", "Newly observed device", "Port speed changed", "Infrastructure added", "Missing from inventory",
             "LLDP neighbor changed", "Duplex changed", "Primary interface changed", "Default gateway changed",
             "IPv4 / prefix changed", "IPv6 / prefix changed", "Link status changed", "Service priority changed"
         ]
