@@ -1,0 +1,87 @@
+#!/bin/bash
+# Use signed synthetic Mach-O fixtures and a private HOME. Never open the installed app.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p .build/cache
+work=$(mktemp -d "$PWD/.build/upgrade-check.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+export HOME="$work/home" TMPDIR="$work/tmp"
+mkdir -p "$HOME/Applications" "$TMPDIR" "$HOME/Library/Application Support/PortPilot"
+history="$HOME/Library/Application Support/PortPilot/data"
+echo synthetic > "$history"
+cat > "$work/stub.c" <<'C'
+#include <string.h>
+int main(int argc, const char *argv[]) {
+    return argc != 2 || strcmp(argv[1], "--smoke") != 0;
+}
+C
+xcrun clang -arch arm64 "$work/stub.c" -o "$work/stub"
+fixture() {
+    local bundle="$1" version="$2" build="$3" identifier="$4"
+    mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+    cp "$work/stub" "$bundle/Contents/MacOS/PortPilot"
+    local info="$bundle/Contents/Info.plist"
+    cp Resources/Info.plist "$info"
+    plutil -replace CFBundleShortVersionString -string "$version" "$info"
+    plutil -replace CFBundleVersion -string "$build" "$info"
+    plutil -replace CFBundleIdentifier -string "$identifier" "$info"
+    codesign --force --sign - --timestamp=none "$bundle"
+}
+fixture "$HOME/Applications/PortPilot.app" 1.2.0 3 com.jpcc0.PortPilot
+fixture "$work/New.app" 1.3.0 4 com.jpcc0.PortPilot
+fixture "$work/Other.app" 1.3.0 4 org.example.unrelated
+fixture "$work/Older.app" 1.1.0 8 com.jpcc0.PortPilot
+fixture "$work/Broken.app" 1.3.0 4 com.jpcc0.PortPilot
+echo changed > "$work/Broken.app/Contents/Resources/unsigned"
+ln -s New.app "$work/Link.app"
+
+cat > "$work/Run.swift" <<'SWIFT'
+import Foundation
+
+@main struct Run {
+    enum Expected: Error { case launchRejected }
+    static func main() throws {
+        let base = URL(fileURLWithPath: CommandLine.arguments[1])
+        let apps = base.appendingPathComponent("home/Applications")
+        let target = apps.appendingPathComponent("PortPilot.app")
+        func version(_ directory: URL) -> String? {
+            let file = directory.appendingPathComponent("Contents/Info.plist")
+            guard let data = try? Data(contentsOf: file),
+                  let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return nil }
+            return plist["CFBundleShortVersionString"] as? String
+        }
+        func reject(_ name: String) {
+            do {
+                try upgrade(source: base.appendingPathComponent(name), applications: apps) { _ in
+                    preconditionFailure("Unexpected launch")
+                }
+                preconditionFailure("Expected rejection")
+            } catch {}
+        }
+        for name in ["Other.app", "Older.app", "Broken.app", "Link.app"] { reject(name) }
+        precondition(version(target) == "1.2.0")
+        let next = base.appendingPathComponent("New.app")
+        var launches = 0
+        do {
+            try upgrade(source: next, applications: apps) { new in
+                launches += 1
+                precondition(version(new) == "1.3.0")
+                throw Expected.launchRejected
+            }
+            preconditionFailure("Expected rollback")
+        } catch { precondition(launches == 1 && version(target) == "1.2.0") }
+        try upgrade(source: next, applications: apps) { new in
+            launches += 1
+            precondition(version(new) == "1.3.0")
+        }
+        reject("New.app")
+        precondition(launches == 2 && version(target) == "1.3.0")
+    }
+}
+SWIFT
+xcrun swiftc -swift-version 5 -target arm64-apple-macosx13.0 -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
+    -module-cache-path "$PWD/.build/cache" -parse-as-library -D TESTING scripts/upgrade.swift "$work/Run.swift" -o "$work/check"
+"$work/check" "$work"
+[[ $(cat "$history") == synthetic ]]
+codesign --verify --strict "$HOME/Applications/PortPilot.app"
+echo 'PASS protected local app, signature, version ordering, rollback after launch failure and history preservation'

@@ -1,18 +1,54 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+fail() { echo "PortPilot: $*" >&2; exit 1; }
+[[ $# == 0 || ( $# == 1 && $1 == --notarize ) ]] || fail 'Usage: ./scripts/package [--notarize]'
+notarize=$#
+if [[ $notarize == 1 ]]; then
+    [[ -n "${SIGNING_IDENTITY:-}" && -n "${NOTARY_PROFILE:-}" ]] ||
+        fail 'Set SIGNING_IDENTITY and NOTARY_PROFILE for an authorized Developer ID build. See docs/build.md.'
+    xcrun --find notarytool >/dev/null && xcrun --find stapler >/dev/null ||
+        fail 'Install a current Xcode with notarytool and stapler, or omit --notarize for a local ad hoc build.'
+fi
+
 ./scripts/build release
 app=.build/release/PortPilot.app
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected a three-part app version.' >&2; exit 1; }
-archive="PortPilot-$version-macOS-arm64.zip"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Expected a three-part app version.'
 mkdir -p dist
 work=$(mktemp -d .build/release/package.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
-ditto -c -k --norsrc --keepParent "$app" "$work/$archive"
+archive="PortPilot-$version-macOS-arm64.zip"
+if [[ $notarize == 1 ]]; then
+    ditto "$app" "$work/PortPilot.app"
+    app="$work/PortPilot.app"
+    codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$app"
+    # Apple TN3127. Check the expected app identifier and Developer ID Application certificate chain.
+    requirement='=identifier "com.jpcc0.PortPilot" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
+    codesign --verify --strict -R "$requirement" "$app"
+    ditto -c -k --keepParent "$app" "$work/submission.zip"
+    echo 'Submitting the signed app to Apple for notarization.'
+    xcrun notarytool submit "$work/submission.zip" --keychain-profile "$NOTARY_PROFILE" --wait --output-format json > "$work/status.json"
+    id=$(plutil -extract id raw "$work/status.json")
+    echo "Apple submission $id"
+    [[ $(plutil -extract status raw "$work/status.json") == Accepted ]] ||
+        fail 'Submission was not accepted. Inspect the submission log before retrying.'
+    xcrun stapler staple "$app"
+    archive="PortPilot-$version-macOS-arm64-notarized.zip"
+    ditto -c -k --keepParent "$app" "$work/$archive"
+else
+    echo 'Local ad hoc build. No Developer ID or notarization.'
+    ditto -c -k --norsrc --keepParent "$app" "$work/$archive"
+fi
 ditto -x -k "$work/$archive" "$work/check"
-codesign --verify --strict --verbose=2 "$work/check/PortPilot.app"
-"$work/check/PortPilot.app/Contents/MacOS/PortPilot" --smoke
+checked="$work/check/PortPilot.app"
+codesign --verify --strict --verbose=2 "$checked"
+if [[ $notarize == 1 ]]; then
+    xcrun stapler validate "$checked"
+    spctl --assess --type execute --verbose=2 "$checked"
+fi
+"$checked/Contents/MacOS/PortPilot" --smoke
 (
     cd "$work"
     shasum -a 256 "$archive" > "$archive.sha256"

@@ -2,19 +2,31 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if [[ $# -gt 1 || (${1:-} != "" && ${1:-} != --install) ]]; then
-    echo 'Usage: ./scripts/setup [--install]' >&2
+if [[ $# -gt 1 || (${1:-} != "" && ${1:-} != --install && ${1:-} != --upgrade) ]]; then
+    echo 'Usage: ./scripts/setup [--install | --upgrade]' >&2
     exit 2
 fi
+if [[ "${1:-}" == --upgrade ]]; then
+    ./scripts/build release
+    export TMPDIR="$PWD/.build/tmp"
+    staging=$(mktemp -d .build/upgrade.XXXXXXXX)
+    trap 'rm -rf "$staging"' EXIT
+    xcrun swiftc -swift-version 5 -target arm64-apple-macosx13.0 -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
+        -module-cache-path "$PWD/.build/cache" -parse-as-library scripts/upgrade.swift -o "$staging/upgrade"
+    "$staging/upgrade"
+    exit
+fi
+
 ./scripts/build
 app="$PWD/.build/PortPilot.app"
 
 if [[ "${1:-}" == --install ]]; then
     destination="${HOME:?Missing home directory}/Applications"
+    [[ "$destination" == /* && ! -L "$destination" ]] || { echo 'Use a local Applications folder, not a link.' >&2; exit 1; }
     mkdir -p "$destination"
     installed="$destination/PortPilot.app"
     if [[ -e "$installed" || -L "$installed" ]]; then
-        echo 'PortPilot.app already exists in your Applications folder. Quit it and move the old copy aside before installing again. Use ./scripts/setup to run this build directly.' >&2
+        echo 'PortPilot.app already exists in your Applications folder. For an older local build, quit it and run ./scripts/setup --upgrade. Use ./scripts/setup to run directly from source.' >&2
         exit 1
     fi
     staging=$(mktemp -d "$destination/.PortPilot.XXXXXXXX")
@@ -23,12 +35,15 @@ if [[ "${1:-}" == --install ]]; then
     codesign --verify --strict "$staging/PortPilot.app"
     mv -n "$staging/PortPilot.app" "$destination/"
     [[ ! -e "$staging/PortPilot.app" ]] || { echo 'Destination changed. No copy was replaced.' >&2; exit 1; }
+    rmdir "$staging"
+    trap - EXIT
     app="$installed"
     echo "Installed PortPilot in your Applications folder."
 fi
 
 if [[ "${PORTPILOT_VERIFY_LAUNCH:-}" == 1 ]]; then
     log=$(mktemp .build/launch.XXXXXXXX)
+    trap 'rm -f "$log"' EXIT
     open -n -W --stdout "$PWD/$log" "$app" --args --verify-launch
     grep -F "Verified PortPilot live window" "$log"
     exit
