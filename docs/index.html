@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#0b182c">
-  <title>PortPilot — A connection guide for your Mac</title>
+  <meta name="theme-color" content="#f8f9fb">
+  <title>PortPilot — See what’s connected to your Mac</title>
   <meta name="description" content="Trace the devices and network your Mac is using, compare a working setup, and verify a fix. Explore the PortPilot sample lab and build the native macOS app.">
   <link rel="canonical" href="https://jpcc0.github.io/PortPilot/">
   <meta property="og:title" content="PortPilot for Mac">
@@ -15,13 +15,13 @@
   <meta property="og:url" content="https://jpcc0.github.io/PortPilot/">
   <meta property="og:type" content="website">
   <link rel="icon" href="media/portpilot-icon.png">
-  <link rel="stylesheet" href="site/guide.css">
-  <script src="site/guide.js" defer></script>
+  <link rel="preload" href="site/geist.woff" as="font" type="font/woff" crossorigin>
+  <link rel="stylesheet" href="site/guide.css?v=2">
+  <script src="site/guide.js?v=2" defer></script>
 </head>
 <body>
   <a class="skip" href="#overview">Skip to content</a>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-    <symbol id="compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m16.4 7.6-2.9 5.9-5.9 2.9 2.9-5.9z"/></symbol>
     <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 15v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"/></symbol>
     <symbol id="flask" viewBox="0 0 24 24"><path d="M8 3h8m-6 0v6l-6 9a2 2 0 0 0 2 3h12a2 2 0 0 0 2-3l-6-9V3M7 14h10"/></symbol>
     <symbol id="mac" viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="12" rx="1.6"/><path d="M2 19.5h20"/></symbol>
@@ -31,269 +31,316 @@
     <symbol id="sources" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3.5"/><path d="M4 5.5v13c0 4.5 16 4.5 16 0v-13M4 12c0 4.5 16 4.5 16 0"/></symbol>
     <symbol id="keys" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="2.5"/><path d="M5 9h.2M8.5 9h.2m3.3 0h.2m3.3 0h.2M19 9h.2M5 12h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2M8 15h8"/></symbol>
     <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4.5 2.6c-1.5.9-1.5 1-1.5 2.2m0 3h.01"/></symbol>
-    <symbol id="external" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
-    <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
     <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></symbol>
     <symbol id="moon" viewBox="0 0 24 24"><path d="M21 14a9.3 9.3 0 0 1-11-11A9.3 9.3 0 1 0 21 14Z"/></symbol>
     <symbol id="auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 1 0 0-18" fill="currentColor"/></symbol>
     <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 5q0-3 3-1.5l12 7q2.5 1.5 0 3l-12 7Q6 22 6 19z"/></symbol>
     <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m8 0h4v-4"/></symbol>
+    <symbol id="port" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 8h12v6h-3v2H9v-2H6zM9 8v2m3-2v2m3-2v2"/></symbol>
+
   </svg>
-  <header class="sidebar">
-    <div class="top">
+  <header class="mast">
+    <div class="wrap mast-row">
       <a class="brand" href="#overview"><img src="media/portpilot-icon.png" alt="" width="46" height="46">PortPilot</a>
-      <button class="menu" aria-controls="links" aria-expanded="false" hidden>Menu<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/></svg></button>
-    </div>
-    <div id="links">
-      <nav aria-label="Guide">
-        <a href="#overview" aria-current="location"><svg aria-hidden="true"><use href="#compass"/></svg>Overview</a>
-        <a href="#install"><svg aria-hidden="true"><use href="#down"/></svg>Installation</a>
-        <a href="#monitor"><svg aria-hidden="true"><use href="#auto"/></svg>Auto-refresh</a>
-        <a href="#lab"><svg aria-hidden="true"><use href="#flask"/></svg>Sample lab</a>
-        <h2>Explore</h2>
-        <a href="#devices"><svg aria-hidden="true"><use href="#mac"/></svg>Devices</a>
-        <a href="#network"><svg aria-hidden="true"><use href="#map"/></svg>Network topology</a>
-        <a href="#replay"><svg aria-hidden="true"><use href="#activity"/></svg>Activity replay</a>
-        <a href="#security"><svg aria-hidden="true"><use href="#shield"/></svg>Security &amp; history</a>
-        <h2>Reference</h2>
-        <a href="#integrations"><svg aria-hidden="true"><use href="#sources"/></svg>Sources</a>
-        <a href="#shortcuts"><svg aria-hidden="true"><use href="#keys"/></svg>Keyboard shortcuts</a>
-        <a href="#faq"><svg aria-hidden="true"><use href="#help"/></svg>Privacy &amp; FAQ</a>
+      <nav id="links" aria-label="Main">
+        <a href="#lab">Sample lab</a>
+        <a href="#guide">Features</a>
+        <a href="#install">Installation</a>
+        <a href="#reference">Reference</a>
+        <a href="#faq">FAQ</a>
       </nav>
-      <div class="sidebar-end">
-        <a href="https://github.com/jpcc0/PortPilot" class="github">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path stroke="none" fill="currentColor" d="M12 1a11 11 0 0 0-3.48 21.44c.55.1.75-.24.75-.53v-2.05c-3.06.67-3.7-1.3-3.7-1.3-.5-1.27-1.22-1.6-1.22-1.6-1-.69.08-.67.08-.67 1.1.08 1.68 1.13 1.68 1.13.98 1.69 2.58 1.2 3.2.92.1-.7.38-1.2.69-1.47-2.45-.28-5.02-1.22-5.02-5.44 0-1.2.43-2.18 1.13-2.95-.12-.28-.49-1.4.11-2.91 0 0 .92-.3 3.03 1.12a10.53 10.53 0 0 1 5.5 0c2.1-1.42 3.03-1.12 3.03-1.12.6 1.51.23 2.63.11 2.91a4.26 4.26 0 0 1 1.13 2.95c0 4.23-2.57 5.16-5.03 5.43.39.34.74 1.02.74 2.06v2.99c0 .29.2.64.76.53A11 11 0 0 0 12 1Z"/></svg>
-          View on GitHub<svg aria-hidden="true"><use href="#external"/></svg>
-        </a>
-        <div class="theme" hidden>Appearance
-          <div role="group" aria-label="Guide appearance">
-            <button data-theme="light" title="Light" aria-label="Light"><svg aria-hidden="true"><use href="#sun"/></svg></button>
-            <button data-theme="dark" title="Dark" aria-label="Dark"><svg aria-hidden="true"><use href="#moon"/></svg></button>
-            <button data-theme="auto" title="Match system" aria-label="Match system"><svg aria-hidden="true"><use href="#auto"/></svg></button>
-          </div>
-        </div>
-      </div>
+      <a href="https://github.com/jpcc0/PortPilot" class="github"><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke="none" fill="currentColor" d="M12 1a11 11 0 0 0-3.48 21.44c.55.1.75-.24.75-.53v-2.05c-3.06.67-3.7-1.3-3.7-1.3-.5-1.27-1.22-1.6-1.22-1.6-1-.69.08-.67.08-.67 1.1.08 1.68 1.13 1.68 1.13.98 1.69 2.58 1.2 3.2.92.1-.7.38-1.2.69-1.47-2.45-.28-5.02-1.22-5.02-5.44 0-1.2.43-2.18 1.13-2.95-.12-.28-.49-1.4.11-2.91 0 0 .92-.3 3.03 1.12a10.53 10.53 0 0 1 5.5 0c2.1-1.42 3.03-1.12 3.03-1.12.6 1.51.23 2.63.11 2.91a4.26 4.26 0 0 1 1.13 2.95c0 4.23-2.57 5.16-5.03 5.43.39.34.74 1.02.74 2.06v2.99c0 .29.2.64.76.53A11 11 0 0 0 12 1Z"/></svg> GitHub</a>
+      <button class="menu" aria-label="Menu" aria-expanded="false" aria-controls="links" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/></svg></button>
     </div>
   </header>
 
   <main>
     <section id="overview" tabindex="-1">
-      <div class="wrap">
+      <div class="wrap hero">
         <div class="intro">
-          <div class="spec"><svg aria-hidden="true"><use href="#mac"/></svg> macOS 13+ <span>·</span> Apple Silicon <span>·</span> v1.4.0</div>
-          <h1>See what’s connected<br>to your Mac.</h1>
-          <p>Follow your connection from dock to switch. Keep local readings fresh, spot a change and verify a fix.</p>
+          <h1>See what’s<br>connected to<br>your Mac<span>.</span></h1>
+          <p>Trace your connections from USB dock to switch port. PortPilot shows what changed since everything last worked.</p>
           <div class="actions">
-            <a class="primary" href="#install"><svg aria-hidden="true"><use href="#down"/></svg>Install PortPilot</a>
-            <a class="watch" href="media/portpilot.gif" data-title="Sample lab · A port move, a slower link and a verified recovery"><svg aria-hidden="true"><use href="#play"/></svg>Watch demo</a>
+            <a class="primary" href="#install"><svg aria-hidden="true"><use href="#down"/></svg>Install for Mac</a>
+            <a class="watch" href="media/portpilot.gif" data-title="Sample lab · A port move, a slower link and recovery"><svg aria-hidden="true"><use href="#play"/></svg>Watch demo</a>
           </div>
+          <div class="spec">macOS 13+ <span>·</span> Apple silicon <span>·</span> v1.4.0</div>
         </div>
-        <a class="shot" href="media/connection.png" data-title="Connection · Home Lab">
-          <img src="media/connection.png" width="2280" height="1470" fetchpriority="high" alt="PortPilot’s simulated Home Lab shows a Mac on switch port 14 at 100 Mb/s, down from 1 Gb/s.">
-        </a>
-        <div class="caption">Connection in the simulated Home Lab <a href="#lab">Try the lab <svg aria-hidden="true"><use href="#arrow"/></svg></a></div>
+        <div class="product">
+          <img class="switch" src="site/switch.webp" width="1536" height="1024" fetchpriority="high" alt="A blue Ethernet cable plugged into a silver network switch.">
+          <a class="probe" href="#lab" aria-label="Explore the sample Ethernet connection">
+            <span class="target"></span>
+            <span class="label"><span class="port-icon"><svg aria-hidden="true"><use href="#port"/></svg></span><span>Ethernet<span class="value">100 Mb/s</span></span><svg aria-hidden="true"><use href="#activity"/></svg></span>
+          </a>
+        </div>
       </div>
     </section>
 
-    <div class="wrap guide">
-      <section id="install">
-        <h2>Install PortPilot</h2>
-        <p>Use an Apple Silicon Mac running macOS 13 or later. PortPilot builds on your Mac with Apple’s Command Line Tools. If you need them, run <code class="command">xcode-select --install</code> in Terminal and finish the installer first.</p>
-        <p>For a new install, paste these lines into Terminal. PortPilot builds, verifies and opens from your Applications folder.</p>
-        <div class="option" hidden>
-          <label><input type="checkbox" id="login"> Open PortPilot at login</label>
-          <span id="install-note" aria-live="polite"></span>
+    <section id="lab" class="wrap section">
+      <div class="lab-copy">
+        <div class="kicker"><svg aria-hidden="true"><use href="#flask"/></svg> Sample lab</div>
+        <h2>Where did my gigabit go?</h2>
+        <p>Follow a slowdown through the app using a simulated home network.</p>
+        <div class="steps" role="group" aria-label="Sample lab scenes">
+          <button type="button" data-scene="0" aria-controls="scene-0" aria-pressed="true"><strong>Spot the slowdown</strong><span>Ethernet dropped to 100 Mb/s. The USB adapter still reports 5 Gb/s.</span></button>
+          <button type="button" data-scene="1" aria-controls="scene-1" aria-pressed="false"><strong>Compare with the saved setup</strong><span>The switch reports port 14 instead of 07. Compare the readings before testing the cable.</span></button>
+          <button type="button" data-scene="2" aria-controls="scene-2" aria-pressed="false"><strong>Verify the fix</strong><span>A fresh check shows 1 Gb/s on port 07 again. The cause of the slowdown is still unknown.</span></button>
         </div>
+      </div>
+      <div class="stage-col">
+        <div class="desktop" aria-live="polite">
+          <div id="scene-0" class="scene"><a class="shot" href="media/connection.png" data-title="Connection · Home Lab"><img width="2280" height="1470" src="media/connection.png" loading="lazy" alt="PortPilot shows Ethernet at 100 Mb/s and the Mac on port 14."><span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span></a></div>
+          <div id="scene-1" class="scene"><a class="shot" href="media/before-after.png" data-title="Review changes · Home Lab"><img width="2280" height="1470" src="media/before-after.png" loading="lazy" alt="Saved and current views compare the ports and negotiated Ethernet rates."><span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span></a></div>
+          <div id="scene-2" class="scene"><a class="shot" href="media/recheck.png" data-title="Rechecked · Home Lab"><img width="2280" height="1470" src="media/recheck.png" loading="lazy" alt="PortPilot confirms a return to the saved port and gigabit connection."><span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span></a></div>
+        </div>
+        <div class="under"><span>PortPilot · Simulated Home Lab</span><a class="watch" href="media/portpilot.gif" data-title="Sample lab · Slower link to recovery"><svg aria-hidden="true"><use href="#play"/></svg>Watch demo</a></div>
+      </div>
+      <details class="lab-instructions">
+        <summary>Recreate this example in the Mac app</summary>
+        <ol>
+          <li>Choose <strong>Workspace → Try sample lab</strong>. In Connection, switch between <strong>Saved</strong> and <strong>Current</strong>. The Mac moved from port 07 to 14. USB still reports 5 Gb/s, while Ethernet dropped from 1 Gb/s to 100 Mb/s.</li>
+          <li>Select <strong>12</strong> to locate the NAS, then <strong>14</strong> to inspect this Mac. Choose <strong>Review changes → Check again</strong>. The slower link is still there.</li>
+          <li>Choose <strong>Simulate fix → Check again</strong>. A fresh reading confirms the return to port 07 and 1 Gb/s. The readings alone can’t tell you what caused the slowdown.</li>
+        </ol>
+        <p>Switch to <strong>Office</strong> to try the same adapter without a switch report. PortPilot still shows the local connection and marks the switch port unknown. Choose <strong>Use this Mac</strong> to leave the lab. Sample data stays in memory, separate from your live history.</p>
+      </details>
+    </section>
+
+    <section id="guide" class="wash section">
+      <div class="wrap">
+        <h2>Explore PortPilot</h2>
+        <nav class="feature-nav" aria-label="Product features">
+          <a href="#network"><svg aria-hidden="true"><use href="#map"/></svg>Topology</a>
+          <a href="#devices"><svg aria-hidden="true"><use href="#mac"/></svg>Devices</a>
+          <a href="#replay"><svg aria-hidden="true"><use href="#activity"/></svg>Replay</a>
+          <a href="#security"><svg aria-hidden="true"><use href="#shield"/></svg>Security</a>
+          <a href="#monitor"><svg aria-hidden="true"><use href="#auto"/></svg>Auto-refresh</a>
+        </nav>
+        <section id="network" class="feature" aria-labelledby="network-heading">
+          <div class="feature-copy">
+            <h3 id="network-heading">Map your network</h3>
+            <p>Start in <strong>Connection</strong> for the default route, local IP address and link speed. Open <strong>Topology</strong> to follow the path. Switch between physical links and logical relationships, then select a device to see the source behind each hop.</p>
+            <p>With an unmanaged switch, macOS can usually tell you your own link speed and address. To identify a physical port you need evidence from a neighbor report or a configured source. A list of clients alone can’t tell you which socket you used.</p>
+            <a class="more" href="https://github.com/jpcc0/PortPilot/blob/main/docs/topology.md">Map controls and diagram export</a>
+          </div>
+          <figure>
+            <a href="media/network-topology.png" class="shot" data-title="Topology · Physical connections"><img loading="lazy" src="media/network-topology.png" width="2280" height="1470" alt="A simulated topology connects the Mac to two switches, a router, a printer, four Pi nodes and a server."></a>
+            <figcaption>Simulated physical network <a class="watch" href="media/route.gif" data-title="Topology · Follow the upstream path"><svg aria-hidden="true"><use href="#play"/></svg>Follow the path</a></figcaption>
+          </figure>
+        </section>
+        <section id="devices" class="feature" aria-labelledby="devices-heading">
+          <div class="feature-copy">
+            <h3 id="devices-heading">Look inside your dock</h3>
+            <p>Pick a dock in <strong>Devices</strong>. Follow its upstream path to your Mac, then expand the dock to inspect its storage, Ethernet and serial adapters. Check a volume’s free space or copy a serial path without opening the port.</p>
+            <p>Use <strong>Save baseline</strong> while the setup works. Next time, compare the reported functions and link speeds. For a cable test, open <strong>Port check</strong>, record the first reading, eject mounted drives and change one thing at a time.</p>
+          </div>
+          <figure>
+            <a href="media/topology.png" class="shot" data-title="Devices · Desk dock"><img loading="lazy" src="media/topology.png" width="2280" height="1470" alt="The sample Desk dock has a separate USB Ethernet adapter, Studio SSD and serial adapter."></a>
+            <figcaption>Simulated Desk dock <a class="watch" href="media/identify.gif" data-title="Devices · Connect a dock"><svg aria-hidden="true"><use href="#play"/></svg>Watch it connect</a></figcaption>
+          </figure>
+        </section>
+        <section id="replay" class="feature" aria-labelledby="replay-heading">
+          <div class="feature-copy">
+            <h3 id="replay-heading">Replay a dropout</h3>
+            <p>Before you reproduce a dropout, select the interface in <strong>Activity</strong> and choose <strong>Enable replay</strong>. Keep 1, 5 or 15 minutes of traffic rates and connection events in memory. Use the time slider to line up a dip with a route change or reconnection.</p>
+            <p>Replay starts when you enable it. A gap means PortPilot lacked comparable readings, such as during sleep. The chart uses byte counters and never records packet contents.</p>
+          </div>
+          <figure>
+            <a href="media/replay.png" class="shot" data-title="Activity · Replay"><img loading="lazy" src="media/replay.png" width="2280" height="1470" alt="A sample replay shows received and sent traffic on either side of a gap in observation."></a>
+            <figcaption>Simulated traffic <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/replay.md">Reading the chart</a></figcaption>
+          </figure>
+        </section>
+        <section id="security" class="feature" aria-labelledby="security-heading">
+          <div class="feature-copy">
+            <h3 id="security-heading">Review unexpected changes</h3>
+            <p>A familiar dock now reports a keyboard interface. Its SSD also has a slower link. In <strong>Changes</strong>, review each observation separately. Check whether you attached a keyboard before approving the new version.</p>
+            <p><strong>Security</strong> explains the evidence and next check. <strong>Timeline</strong> puts related observations in order. Approval records what you expect. It can’t certify a device’s identity or block keystrokes.</p>
+            <a class="more" href="https://github.com/jpcc0/PortPilot/blob/main/docs/reports.md">Preview a redacted incident report</a>
+          </div>
+          <figure>
+            <a href="media/security-review.png" class="shot" data-title="Review · Changes since approval"><img loading="lazy" src="media/security-review.png" width="2280" height="1470" alt="The simulated Desk dock reports a new keyboard function and the SSD link drops to 480 Mb/s."></a>
+            <figcaption>Simulated hardware changes <a class="watch" href="media/hardware.gif" data-title="Review · Compare a dock with its approved version"><svg aria-hidden="true"><use href="#play"/></svg>See the comparison</a></figcaption>
+          </figure>
+        </section>
+        <section id="monitor" class="feature" aria-labelledby="monitor-heading">
+          <div class="feature-copy">
+            <h3 id="monitor-heading">Keep readings current</h3>
+            <p>Close the window and PortPilot keeps checking your Mac from the menu bar. The default is every 30 seconds. Device and network changes can trigger earlier checks, and waking your Mac requests fresh readings.</p>
+            <details>
+              <summary>Set up local checks</summary>
+              <ol>
+                <li><strong>Start when you sign in.</strong> Open the installed app, press <kbd>⌘,</kbd> and enable <strong>Open PortPilot at login</strong>. If macOS asks for approval, use the Login Items button. Quit stops this session.</li>
+                <li><strong>Set your interval.</strong> In <strong>Refresh this Mac</strong>, choose 15 seconds, 30 seconds, 1 minute or 5 minutes. The port icon in the menu bar has a <strong>Refresh now</strong> button for an immediate local check.</li>
+                <li><strong>Check the evidence.</strong> Click <strong>Auto · 30s</strong> in the sidebar to see when each source last responded. If you see <strong>Check missed</strong>, PortPilot will retry. A stale reading can’t confirm a fix.</li>
+              </ol>
+            </details>
+            <p>A local refresh never signs in to a controller. Switch reports and neighbor readings older than 15 minutes no longer count as current. Read the source again to check the port.</p>
+            <a class="more watch" href="media/fresh.gif" data-title="Sample lab · A missed check, a slower link and recovery"><svg aria-hidden="true"><use href="#play"/></svg>Watch a missed check and recovery</a>
+            <details>
+              <summary>Try a missed check in the sample lab</summary>
+              <p>Choose <strong>Try sample lab → Simulate → Miss a network check</strong>. The old reading keeps its timestamp. Choose <strong>Retry sample check</strong> to see the slower link, then follow the lab below. <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/monitoring.md">How automatic checks work</a></p>
+            </details>
+          </div>
+          <div class="monitor-shots">
+            <figure>
+              <a href="media/settings.png" class="shot" data-title="Settings · Read-only sample">
+                <img loading="lazy" src="media/settings.png" width="1060" height="1264" alt="PortPilot Settings with automatic startup and a 30-second local refresh interval in the sample.">
+              </a>
+              <figcaption>Sample Settings</figcaption>
+            </figure>
+            <figure>
+              <a href="media/menu-bar.png" class="shot" data-title="Menu bar · Sample desk">
+                <img loading="lazy" src="media/menu-bar.png" width="720" height="1110" alt="The sample menu shows the default route, Ethernet speed and attached USB devices.">
+              </a>
+              <figcaption>Sample menu bar <a class="watch" href="media/menu.gif" data-title="Menu bar · A serial adapter reconnects"><svg aria-hidden="true"><use href="#play"/></svg>Watch</a></figcaption>
+            </figure>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section id="install" class="wrap section">
+      <div class="install-copy">
+        <div class="kicker"><svg aria-hidden="true"><use href="#mac"/></svg> macOS 13+ · Apple silicon</div>
+        <h2>Install PortPilot</h2>
+        <p>PortPilot builds on your Mac with Apple’s Command Line Tools. No account or admin password required.</p>
+        <p>If you need the tools, run <code class="command">xcode-select --install</code> in Terminal and finish the installer first.</p>
+        <details>
+          <summary>Already installed or working from a checkout?</summary>
+          <p>Open the installed app and select <strong>PortPilot → Settings → Open PortPilot at login</strong>. To upgrade an older installation, quit it, review the updated source and run <code>./scripts/setup --upgrade</code> in the project folder.</p>
+          <p>To try the app without installing it, run <code>./scripts/setup</code> from a checkout. This temporary copy cannot register for login. The local build uses an ad hoc signature. There’s no notarized download for this version. Keep Gatekeeper enabled. <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/build.md">Build and upgrade guide</a></p>
+        </details>
+      </div>
+      <div class="installer">
+        <h3>New installation</h3>
+        <p>Paste these commands into Terminal to build, verify and open the app.</p>
         <div class="terminal">
           <div>Terminal <button class="copy" hidden>Copy commands</button></div>
           <pre role="region" aria-label="Installation commands" tabindex="0"><code><span>git clone https://github.com/</span><wbr>jpcc0/PortPilot.git
 cd PortPilot
 ./scripts/setup --install<span id="login-flag"></span></code></pre>
         </div>
-        <p>The app starts with live readings. Choose <strong>Try sample lab</strong> to explore simulated devices. Next time, launch PortPilot from Spotlight or type <code>open ~/Applications/PortPilot.app</code> in Terminal.</p>
-        <details>
-          <summary>Already installed or working from a checkout?</summary>
-          <p>Open the installed app and select <strong>PortPilot → Settings → Open PortPilot at login</strong>. To upgrade an older installation, quit it, review the updated source and run <code>./scripts/setup --upgrade</code> in the project folder.</p>
-          <p>To try the app without installing it, run <code>./scripts/setup</code> from a checkout. This temporary copy cannot register for login. The local build uses an ad hoc signature. There’s no notarized download for this version. Keep Gatekeeper enabled. <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/build.md">Build and upgrade guide</a></p>
-        </details>
-      </section>
-
-      <section id="monitor">
-        <h2>Keep readings current</h2>
-        <p>Close the window and PortPilot keeps checking your Mac from the menu bar. The default is every 30 seconds. Device and network changes can trigger earlier checks, and waking your Mac requests fresh readings.</p>
-        <div class="monitor-shots">
-          <figure>
-            <a href="media/settings.png" class="shot" data-title="Settings · Read-only sample">
-              <img loading="lazy" src="media/settings.png" width="1060" height="1264" alt="PortPilot Settings with automatic startup and a 30-second local refresh interval in the sample.">
-            </a>
-            <figcaption>Sample Settings</figcaption>
-          </figure>
-          <figure>
-            <a href="media/menu-bar.png" class="shot" data-title="Menu bar · Sample desk">
-              <img loading="lazy" src="media/menu-bar.png" width="720" height="1110" alt="The sample menu shows the default route, Ethernet speed and attached USB devices.">
-            </a>
-            <figcaption>Sample menu bar <a class="watch" href="media/menu.gif" data-title="Menu bar · A serial adapter reconnects"><svg aria-hidden="true"><use href="#play"/></svg>Watch</a></figcaption>
-          </figure>
+        <div class="option" hidden>
+          <label><input type="checkbox" id="login"> Open PortPilot at login</label>
+          <span id="install-note" aria-live="polite"></span>
         </div>
-        <ol>
-          <li><strong>Start when you sign in.</strong> Open the installed app, press <kbd>⌘,</kbd> and enable <strong>Open PortPilot at login</strong>. If macOS asks for approval, use the Login Items button. Quit stops this session.</li>
-          <li><strong>Set your interval.</strong> In <strong>Refresh this Mac</strong>, choose 15 seconds, 30 seconds, 1 minute or 5 minutes. The port icon in the menu bar has a <strong>Refresh now</strong> button for an immediate local check.</li>
-          <li><strong>Check the evidence.</strong> Click <strong>Auto · 30s</strong> in the sidebar to see when each source last responded. If you see <strong>Check missed</strong>, PortPilot will retry. A stale reading can’t confirm a fix.</li>
-        </ol>
-        <p>A local refresh never signs in to a controller. Switch reports and neighbor readings older than 15 minutes no longer count as current. Read the source again to check the port.</p>
-        <a class="more watch" href="media/fresh.gif" data-title="Sample lab · A missed check, a slower link and recovery"><svg aria-hidden="true"><use href="#play"/></svg>Watch a missed check and recovery</a>
-        <details>
-          <summary>Try a missed check in the sample lab</summary>
-          <p>Choose <strong>Try sample lab → Simulate → Miss a network check</strong>. The old reading keeps its timestamp. Choose <strong>Retry sample check</strong> to see the slower link, then follow the lab below. <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/monitoring.md">How automatic checks work</a></p>
-        </details>
-      </section>
+        <p>Next time, open PortPilot from Spotlight or run <code>open ~/Applications/PortPilot.app</code>.</p>
+      </div>
+    </section>
 
-      <section id="lab">
-        <h2>Try the sample lab</h2>
-        <p>Your usual gigabit connection is running at a tenth of its speed. Did the USB connection change? Did the Mac move to another port? Find out without touching a cable.</p>
-        <ol>
-          <li>Choose <strong>Workspace → Try sample lab</strong>. In Connection, switch between <strong>Saved</strong> and <strong>Current</strong>. The Mac moved from port 07 to 14. USB still reports 5 Gb/s, while Ethernet dropped from 1 Gb/s to 100 Mb/s.</li>
-          <li>Select <strong>12</strong> to locate the NAS, then <strong>14</strong> to inspect this Mac. Choose <strong>Review changes → Check again</strong>. The slower link is still there.</li>
-          <li>Choose <strong>Simulate fix → Check again</strong>. A fresh reading confirms the return to port 07 and 1 Gb/s. The readings alone can’t tell you what caused the slowdown.</li>
-        </ol>
-        <figure>
-          <a href="media/before-after.png" class="shot" data-title="Review changes · The two readings">
-            <img loading="lazy" src="media/before-after.png" width="2280" height="1470" alt="Review changes compares the two Ethernet speeds and ports with their sources.">
-          </a>
-          <figcaption>Simulated Home Lab <a class="watch" href="media/portpilot.gif" data-title="Sample lab · A port move, a slower link and a verified recovery"><svg aria-hidden="true"><use href="#play"/></svg>Watch demo</a></figcaption>
-        </figure>
-        <p>Switch to <strong>Office</strong> to try the same adapter without a switch report. PortPilot still shows the local connection and marks the switch port unknown. Choose <strong>Use this Mac</strong> to leave the lab. Sample data stays in memory, separate from your live history.</p>
-      </section>
-
-      <section id="devices">
-        <h2>Devices</h2>
-        <p>Pick a dock in <strong>Devices</strong>. Follow its upstream path to your Mac, then expand the dock to inspect its storage, Ethernet and serial adapters. Check a volume’s free space or copy a serial path without opening the port.</p>
-        <figure>
-          <a href="media/topology.png" class="shot" data-title="Devices · Desk dock"><img loading="lazy" src="media/topology.png" width="2280" height="1470" alt="The sample Desk dock has a separate USB Ethernet adapter, Studio SSD and serial adapter."></a>
-          <figcaption>Simulated Desk dock <a class="watch" href="media/identify.gif" data-title="Devices · Connect a dock"><svg aria-hidden="true"><use href="#play"/></svg>Watch it connect</a></figcaption>
-        </figure>
-        <p>Use <strong>Save baseline</strong> while the setup works. Next time, compare the reported functions and link speeds. For a cable test, open <strong>Port check</strong>, record the first reading, eject mounted drives and change one thing at a time.</p>
-      </section>
-
-      <section id="network">
-        <h2>Network topology</h2>
-        <p>Start in <strong>Connection</strong> for the default route, local IP address and link speed. Open <strong>Topology</strong> to follow the path. Switch between physical links and logical relationships, then select a device to see the source behind each hop.</p>
-        <figure>
-          <a href="media/network-topology.png" class="shot" data-title="Topology · Physical connections"><img loading="lazy" src="media/network-topology.png" width="2280" height="1470" alt="A simulated topology connects the Mac to two switches, a router, a printer, four Pi nodes and a server."></a>
-          <figcaption>Simulated physical network <a class="watch" href="media/route.gif" data-title="Topology · Follow the upstream path"><svg aria-hidden="true"><use href="#play"/></svg>Follow the path</a></figcaption>
-        </figure>
-        <p>With an unmanaged switch, macOS can usually tell you your own link speed and address. To identify a physical port you need evidence from a neighbor report or a configured source. A list of clients alone can’t tell you which socket you used.</p>
-        <a class="more" href="https://github.com/jpcc0/PortPilot/blob/main/docs/topology.md">Map controls and diagram export <svg aria-hidden="true"><use href="#external"/></svg></a>
-      </section>
-
-      <section id="replay">
-        <h2>Activity replay</h2>
-        <p>Before you reproduce a dropout, select the interface in <strong>Activity</strong> and choose <strong>Enable replay</strong>. Keep 1, 5 or 15 minutes of traffic rates and connection events in memory. Use the time slider to line up a dip with a route change or reconnection.</p>
-        <figure>
-          <a href="media/replay.png" class="shot" data-title="Activity · Replay"><img loading="lazy" src="media/replay.png" width="2280" height="1470" alt="A sample replay shows received and sent traffic on either side of a gap in observation."></a>
-          <figcaption>Simulated traffic <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/replay.md">Reading the chart <svg aria-hidden="true"><use href="#external"/></svg></a></figcaption>
-        </figure>
-        <p>Replay starts when you enable it. A gap means PortPilot lacked comparable readings, such as during sleep. The chart uses byte counters and never records packet contents.</p>
-      </section>
-
-      <section id="security">
-        <h2>Security &amp; history</h2>
-        <p>A familiar dock now reports a keyboard interface. Its SSD also has a slower link. In <strong>Changes</strong>, review each observation separately. Check whether you attached a keyboard before approving the new version.</p>
-        <figure>
-          <a href="media/security-review.png" class="shot" data-title="Review · Changes since approval"><img loading="lazy" src="media/security-review.png" width="2280" height="1470" alt="The simulated Desk dock reports a new keyboard function and the SSD link drops to 480 Mb/s."></a>
-          <figcaption>Simulated hardware changes <a class="watch" href="media/hardware.gif" data-title="Review · Compare a dock with its approved version"><svg aria-hidden="true"><use href="#play"/></svg>See the comparison</a></figcaption>
-        </figure>
-        <p><strong>Security</strong> explains the evidence and next check. <strong>Timeline</strong> puts related observations in order. Approval records what you expect. It can’t certify a device’s identity or block keystrokes.</p>
-        <a class="more" href="https://github.com/jpcc0/PortPilot/blob/main/docs/reports.md">Preview a redacted incident report <svg aria-hidden="true"><use href="#external"/></svg></a>
-      </section>
-
-      <section id="integrations">
-        <h2>Sources</h2>
-        <p>Start with local macOS readings. If you administer more equipment, add a source in <strong>Sources</strong> or import a <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/network.md#portpilot-map-format">JSON map</a>. Check the scope and timestamp before comparing two snapshots.</p>
-        <dl>
-          <dt>Switches and ports</dt>
-          <dd>UniFi, Cisco Meraki, MikroTik, TP-Link Omada and Aruba Central can add inventory and link details. Available fields vary by controller and permissions.</dd>
-          <dt>Hosts and workloads</dt>
-          <dd>Proxmox shows guest placement. Kubernetes and K3s can supply node readiness and pods in a selected namespace. Tailscale describes overlay peers.</dd>
-          <dt>Home devices</dt>
-          <dd>Home Assistant can supply area, bridge, device and entity relationships. A bulb behind a bridge may have no Ethernet connection of its own.</dd>
-        </dl>
-        <p>Use a dedicated credential with the narrowest permissions available. PortPilot reads on request. The integrations were tested with fixtures. Check supported fields for your equipment.</p>
-        <a class="more" href="https://github.com/jpcc0/PortPilot/blob/main/docs/providers.md">Source setup and permissions <svg aria-hidden="true"><use href="#external"/></svg></a>
-      </section>
-
-      <section id="shortcuts">
-        <h2>Keyboard shortcuts</h2>
-        <p>Use ⌘ for Command, ⌥ for Option and ⌃ for Control. Some shortcuts depend on the open workspace.</p>
-        <div class="filter" hidden>
-          <label for="search">Find a shortcut</label>
-          <input type="search" id="search" placeholder="Search actions, workspaces or keys" autocomplete="off" aria-controls="commands">
-          <span role="status"></span>
+    <section id="reference" class="wash section">
+      <div class="wrap ref-layout">
+        <div class="ref-side">
+          <h2>Reference</h2>
+          <nav aria-label="Reference">
+            <a href="#integrations"><svg aria-hidden="true"><use href="#sources"/></svg> Sources</a>
+            <a href="#shortcuts"><svg aria-hidden="true"><use href="#keys"/></svg> Keyboard shortcuts</a>
+            <a href="#faq"><svg aria-hidden="true"><use href="#help"/></svg> Privacy &amp; FAQ</a>
+          </nav>
         </div>
-        <table id="commands">
-          <thead><tr><th>Action</th><th>Where</th><th>Keys</th></tr></thead>
-          <tbody>
-            <tr><td>Show main window</td><td>App</td><td><kbd>⌘1</kbd></td></tr>
-            <tr><td>Settings</td><td>App</td><td><kbd>⌘,</kbd></td></tr>
-            <tr><td>Devices</td><td>App</td><td><kbd>⌥⌘1</kbd></td></tr>
-            <tr><td>Network</td><td>App</td><td><kbd>⌥⌘2</kbd></td></tr>
-            <tr><td>Security</td><td>App</td><td><kbd>⌥⌘3</kbd></td></tr>
-            <tr><td>Environments</td><td>App</td><td><kbd>⌥⌘4</kbd></td></tr>
-            <tr><td>Timeline</td><td>App</td><td><kbd>⌥⌘5</kbd></td></tr>
-            <tr><td>Connection</td><td>App</td><td><kbd>⌥⌘6</kbd></td></tr>
-            <tr><td>Changes</td><td>App</td><td><kbd>⌥⌘7</kbd></td></tr>
-            <tr><td>Inventory</td><td>App</td><td><kbd>⌥⌘8</kbd></td></tr>
-            <tr><td>Save setup</td><td>Connection</td><td><kbd>⌘S</kbd></td></tr>
-            <tr><td>Refresh now or Check again during review</td><td>Connection</td><td><kbd>⌘R</kbd></td></tr>
-            <tr><td>Refresh inventory</td><td>Devices</td><td><kbd>⌘R</kbd></td></tr>
-            <tr><td>Network topology</td><td>Devices</td><td><kbd>⌘3</kbd></td></tr>
-            <tr><td>Save baseline</td><td>Devices</td><td><kbd>⌘S</kbd></td></tr>
-            <tr><td>Compare</td><td>Devices</td><td><kbd>⌘K</kbd></td></tr>
-            <tr><td>Switch tree and table</td><td>Devices</td><td><kbd>⌘2</kbd></td></tr>
-            <tr><td>Search</td><td>Topology</td><td><kbd>⌘F</kbd></td></tr>
-            <tr><td>Next search result</td><td>Topology</td><td><kbd>Return</kbd></td></tr>
-            <tr><td>Previous device</td><td>Topology</td><td><kbd>⌘[</kbd></td></tr>
-            <tr><td>Next device</td><td>Topology</td><td><kbd>⌘]</kbd></td></tr>
-            <tr><td>Inspector</td><td>Topology</td><td><kbd>⌘I</kbd></td></tr>
-            <tr><td>Zoom in</td><td>Topology</td><td><kbd>⌘=</kbd></td></tr>
-            <tr><td>Zoom out</td><td>Topology</td><td><kbd>⌘−</kbd></td></tr>
-            <tr><td>Fit to window</td><td>Topology</td><td><kbd>⌘0</kbd></td></tr>
-            <tr><td>Full screen</td><td>Topology</td><td><kbd>⌃⌘F</kbd></td></tr>
-          </tbody>
-        </table>
-      </section>
-
-      <section id="faq">
-        <h2>Privacy &amp; FAQ</h2>
-        <details>
-          <summary>What stays on this Mac?</summary>
-          <p>History, addresses, names, notes and saved reports live in plaintext in <code>~/Library/Application Support/PortPilot/</code>. Keychain holds the local matching key and optional credentials. You can manage retention and delete history in Settings. Saved references stay until you delete them.</p>
-          <p>PortPilot has no telemetry service. The app doesn’t scan your network, capture packets, read keystrokes or inspect files on attached volumes. Review <a href="https://github.com/jpcc0/PortPilot/blob/main/SECURITY.md">security and reporting guidance</a> before sharing details.</p>
-        </details>
-        <details>
-          <summary>Why can’t I see every client on my switch?</summary>
-          <p>Your Mac sees its own interfaces. An unmanaged switch generally doesn’t expose a port map. Try an existing LLDP neighbor report, an administrator map or an authorized controller. With your permission, Bonjour can also show advertised printers and file shares.</p>
-        </details>
-        <details>
-          <summary>What if I declined Local Network access?</summary>
-          <p>Local addresses, routes and attached hardware remain available. To retry optional browsing, grant Local Network access to PortPilot in System Settings where available, then restart browsing.</p>
-        </details>
-        <details>
-          <summary>Why is my fix unverified?</summary>
-          <p>Check the selected environment and saved version. <strong>Check again</strong> refreshes local readings. Reopen the relevant controller or import a fresh report to verify a switch change. A missing or expired report can’t confirm recovery.</p>
-        </details>
-        <details>
-          <summary>How do I stop monitoring or remove PortPilot?</summary>
-          <p>Closing the window leaves the menu bar app running. Choose <strong>Quit</strong> to stop it. Before uninstalling, disable login startup and forget any saved profiles. Move the app to the Trash and follow the <a href="https://github.com/jpcc0/PortPilot#privacy-and-removal">data removal steps</a> if needed.</p>
-        </details>
-      </section>
-      <footer><a href="#overview">Back to top ↑</a><a href="https://github.com/jpcc0/PortPilot/issues">GitHub issues <svg aria-hidden="true"><use href="#external"/></svg></a></footer>
-    </div>
+        <div class="topics">
+          <section id="integrations">
+            <h2>Sources</h2>
+            <p>Start with local macOS readings. If you administer more equipment, add a source in <strong>Sources</strong> or import a <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/network.md#portpilot-map-format">JSON map</a>. Check the scope and timestamp before comparing two snapshots.</p>
+            <dl>
+              <dt>Switches and ports</dt>
+              <dd>UniFi, Cisco Meraki, MikroTik, TP-Link Omada and Aruba Central can add inventory and link details. Available fields vary by controller and permissions.</dd>
+              <dt>Hosts and workloads</dt>
+              <dd>Proxmox shows guest placement. Kubernetes and K3s can supply node readiness and pods in a selected namespace. Tailscale describes overlay peers.</dd>
+              <dt>Home devices</dt>
+              <dd>Home Assistant can supply area, bridge, device and entity relationships. A bulb behind a bridge may have no Ethernet connection of its own.</dd>
+            </dl>
+            <p>Use a dedicated credential with the narrowest permissions available. PortPilot reads on request. The integrations were tested with fixtures. Check supported fields for your equipment.</p>
+            <a class="more" href="https://github.com/jpcc0/PortPilot/blob/main/docs/providers.md">Source setup and permissions</a>
+          </section>
+          <section id="shortcuts">
+            <details class="keys-panel"><summary>Keyboard shortcuts</summary>
+              <p>Use ⌘ for Command, ⌥ for Option and ⌃ for Control. Some shortcuts depend on the open workspace.</p>
+              <div class="filter" hidden>
+                <label for="search">Find a shortcut</label>
+                <input type="search" id="search" placeholder="Search actions, workspaces or keys" autocomplete="off" aria-controls="commands">
+                <span role="status"></span>
+              </div>
+              <table id="commands">
+                <thead><tr><th>Action</th><th>Where</th><th>Keys</th></tr></thead>
+                <tbody>
+                  <tr><td>Show main window</td><td>App</td><td><kbd>⌘1</kbd></td></tr>
+                  <tr><td>Settings</td><td>App</td><td><kbd>⌘,</kbd></td></tr>
+                  <tr><td>Devices</td><td>App</td><td><kbd>⌥⌘1</kbd></td></tr>
+                  <tr><td>Network</td><td>App</td><td><kbd>⌥⌘2</kbd></td></tr>
+                  <tr><td>Security</td><td>App</td><td><kbd>⌥⌘3</kbd></td></tr>
+                  <tr><td>Environments</td><td>App</td><td><kbd>⌥⌘4</kbd></td></tr>
+                  <tr><td>Timeline</td><td>App</td><td><kbd>⌥⌘5</kbd></td></tr>
+                  <tr><td>Connection</td><td>App</td><td><kbd>⌥⌘6</kbd></td></tr>
+                  <tr><td>Changes</td><td>App</td><td><kbd>⌥⌘7</kbd></td></tr>
+                  <tr><td>Inventory</td><td>App</td><td><kbd>⌥⌘8</kbd></td></tr>
+                  <tr><td>Save setup</td><td>Connection</td><td><kbd>⌘S</kbd></td></tr>
+                  <tr><td>Refresh now or Check again during review</td><td>Connection</td><td><kbd>⌘R</kbd></td></tr>
+                  <tr><td>Refresh inventory</td><td>Devices</td><td><kbd>⌘R</kbd></td></tr>
+                  <tr><td>Network topology</td><td>Devices</td><td><kbd>⌘3</kbd></td></tr>
+                  <tr><td>Save baseline</td><td>Devices</td><td><kbd>⌘S</kbd></td></tr>
+                  <tr><td>Compare</td><td>Devices</td><td><kbd>⌘K</kbd></td></tr>
+                  <tr><td>Switch tree and table</td><td>Devices</td><td><kbd>⌘2</kbd></td></tr>
+                  <tr><td>Search</td><td>Topology</td><td><kbd>⌘F</kbd></td></tr>
+                  <tr><td>Next search result</td><td>Topology</td><td><kbd>Return</kbd></td></tr>
+                  <tr><td>Previous device</td><td>Topology</td><td><kbd>⌘[</kbd></td></tr>
+                  <tr><td>Next device</td><td>Topology</td><td><kbd>⌘]</kbd></td></tr>
+                  <tr><td>Inspector</td><td>Topology</td><td><kbd>⌘I</kbd></td></tr>
+                  <tr><td>Zoom in</td><td>Topology</td><td><kbd>⌘=</kbd></td></tr>
+                  <tr><td>Zoom out</td><td>Topology</td><td><kbd>⌘−</kbd></td></tr>
+                  <tr><td>Fit to window</td><td>Topology</td><td><kbd>⌘0</kbd></td></tr>
+                  <tr><td>Full screen</td><td>Topology</td><td><kbd>⌃⌘F</kbd></td></tr>
+                </tbody>
+              </table>
+            </details>
+          </section>
+          <section id="faq">
+            <h2>Privacy &amp; FAQ</h2>
+            <details>
+              <summary>What stays on this Mac?</summary>
+              <p>History, addresses, names, notes and saved reports live in plaintext in <code>~/Library/Application Support/PortPilot/</code>. Keychain holds the local matching key and optional credentials. You can manage retention and delete history in Settings. Saved references stay until you delete them.</p>
+              <p>PortPilot has no telemetry service. The app doesn’t scan your network, capture packets, read keystrokes or inspect files on attached volumes. Review <a href="https://github.com/jpcc0/PortPilot/blob/main/SECURITY.md">security and reporting guidance</a> before sharing details.</p>
+            </details>
+            <details>
+              <summary>Why can’t I see every client on my switch?</summary>
+              <p>Your Mac sees its own interfaces. An unmanaged switch generally doesn’t expose a port map. Try an existing LLDP neighbor report, an administrator map or an authorized controller. With your permission, Bonjour can also show advertised printers and file shares.</p>
+            </details>
+            <details>
+              <summary>What if I declined Local Network access?</summary>
+              <p>Local addresses, routes and attached hardware remain available. To retry optional browsing, grant Local Network access to PortPilot in System Settings where available, then restart browsing.</p>
+            </details>
+            <details>
+              <summary>Why is my fix unverified?</summary>
+              <p>Check the selected environment and saved version. <strong>Check again</strong> refreshes local readings. Reopen the relevant controller or import a fresh report to verify a switch change. A missing or expired report can’t confirm recovery.</p>
+            </details>
+            <details>
+              <summary>How do I stop monitoring or remove PortPilot?</summary>
+              <p>Closing the window leaves the menu bar app running. Choose <strong>Quit</strong> to stop it. Before uninstalling, disable login startup and forget any saved profiles. Move the app to the Trash and follow the <a href="https://github.com/jpcc0/PortPilot#privacy-and-removal">data removal steps</a> if needed.</p>
+            </details>
+          </section>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <footer class="wrap">
+    <a class="brand" href="#overview"><img src="media/portpilot-icon.png" alt="" width="46" height="46">PortPilot</a>
+    <a href="https://github.com/jpcc0/PortPilot/issues">GitHub issues</a>
+    <a href="#overview">Back to top</a>
+    <div class="theme" hidden>Appearance
+      <div role="group" aria-label="Guide appearance">
+        <button data-theme="light" title="Light" aria-label="Light"><svg aria-hidden="true"><use href="#sun"/></svg></button>
+        <button data-theme="dark" title="Dark" aria-label="Dark"><svg aria-hidden="true"><use href="#moon"/></svg></button>
+        <button data-theme="auto" title="Match system" aria-label="Match system"><svg aria-hidden="true"><use href="#auto"/></svg></button>
+      </div>
+    </div>
+  </footer>
   <dialog aria-labelledby="viewer-title">
     <div class="viewer-bar">
       <span id="viewer-title"></span>
-      <a class="original" target="_blank" rel="noopener" aria-label="Open full size in new tab" title="Open full size in new tab"><svg aria-hidden="true"><use href="#external"/></svg></a>
+      <a class="original" target="_blank" rel="noopener" aria-label="Open full size in new tab" title="Open full size in new tab"><svg aria-hidden="true"><use href="#expand"/></svg></a>
       <button class="close" aria-label="Close viewer" autofocus><svg aria-hidden="true"><use href="#close"/></svg></button>
     </div>
     <div class="preview"></div>

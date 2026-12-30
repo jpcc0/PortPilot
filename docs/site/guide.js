@@ -1,53 +1,98 @@
 const root = document.documentElement;
-const sidebar = document.querySelector('.sidebar');
-const menu = sidebar.querySelector('.menu');
-const links = [...sidebar.querySelectorAll('nav a')];
-const sections = links.map(link => document.getElementById(link.hash.slice(1)));
-const narrow = matchMedia('(max-width: 900px)');
-
+const mast = document.querySelector('.mast');
+const menu = mast.querySelector('.menu');
+const narrow = matchMedia('(max-width: 780px)');
 function setMenu(open) {
-  sidebar.classList.toggle('open', open);
+  mast.classList.toggle('open', open);
   menu.setAttribute('aria-expanded', String(open));
 }
-
 function setLayout() {
   setMenu(false);
   menu.hidden = !narrow.matches;
 }
 setLayout();
 narrow.addEventListener('change', setLayout);
-root.classList.add('enhanced');
-menu.addEventListener('click', () => setMenu(!sidebar.classList.contains('open')));
-document.addEventListener('click', event => {
-  if (!sidebar.contains(event.target) || event.target.closest('a')) setMenu(false);
+menu.addEventListener('click', () => {
+  const open = !mast.classList.contains('open');
+  setMenu(open);
+  if (open) mast.querySelector('nav a').focus({ preventScroll: true });
 });
-sidebar.addEventListener('focusout', event => {
-  if (event.relatedTarget && !sidebar.contains(event.relatedTarget)) setMenu(false);
+document.addEventListener('click', event => {
+  if (!mast.contains(event.target) || event.target.closest('a')) setMenu(false);
+});
+mast.addEventListener('focusout', event => {
+  if (event.relatedTarget && !mast.contains(event.relatedTarget)) setMenu(false);
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && sidebar.classList.contains('open')) {
+  if (event.key === 'Escape' && mast.classList.contains('open')) {
     setMenu(false);
     menu.focus();
   }
 });
 
-// Mark the section at the reading edge, including short sections at the end.
-let selected = -1;
-function updateLocation() {
-  let index = 0;
-  const edge = narrow.matches ? 110 : 75;
-  sections.forEach((section, i) => {
-    if (section.getBoundingClientRect().top <= edge) index = i;
-  });
-  if (scrollY + innerHeight >= root.scrollHeight - 2) index = sections.length - 1;
-  if (selected === index) return;
-  selected = index;
-  links.forEach((link, i) => {
-    if (index === i) link.setAttribute('aria-current', 'location');
+const steps = [...document.querySelectorAll('[data-scene]')];
+function selectScene(step) {
+  for (const item of steps) {
+    item.setAttribute('aria-pressed', String(item === step));
+    document.getElementById(item.getAttribute('aria-controls')).hidden = item !== step;
+  }
+}
+steps.forEach(step => step.addEventListener('click', () => selectScene(step)));
+selectScene(steps[0]);
+
+// Old guide URLs open their matching feature, with the switcher still in view.
+const tabs = [...document.querySelectorAll('.feature-nav a')];
+const featureNav = document.querySelector('.feature-nav');
+const shortcuts = document.querySelector('.keys-panel');
+function showFeature(active) {
+  tabs.forEach(link => {
+    if (link === active) link.setAttribute('aria-current', 'location');
     else link.removeAttribute('aria-current');
+    document.getElementById(link.hash.slice(1)).hidden = link !== active;
   });
 }
-addEventListener('scroll', updateLocation, { passive: true });
+function resolveSection() {
+  const match = tabs.find(item => item.hash === location.hash);
+  if (match) {
+    showFeature(match);
+    featureNav.scrollIntoView({block: 'start', behavior: 'instant'});
+  }
+  if (location.hash === '#shortcuts') shortcuts.open = true;
+}
+tabs.forEach(tab => tab.addEventListener('click', event => {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (tab.hash !== location.hash) history.pushState(null, '', tab.hash);
+  showFeature(tab);
+}));
+document.querySelector('a[href="#shortcuts"]').addEventListener('click', () => { shortcuts.open = true; });
+showFeature(tabs.find(tab => tab.hash === location.hash) || tabs[0]);
+root.classList.add('enhanced');
+resolveSection();
+window.addEventListener('hashchange', resolveSection);
+window.addEventListener('load', () => {
+  if (tabs.some(tab => tab.hash === location.hash)) resolveSection();
+}, { once: true });
+
+const trackers = ['.mast nav', '.ref-side nav'].map(selector =>
+  [...document.querySelectorAll(selector + ' a')].map(link => ({
+    link, section: document.getElementById(link.hash.slice(1))
+  }))
+);
+function updateLocation() {
+  const atEnd = scrollY + innerHeight >= root.scrollHeight - 2;
+  for (const group of trackers) {
+    let current;
+    for (const {link, section} of group) {
+      if (section.getBoundingClientRect().top <= mast.offsetHeight + 44 || atEnd) current = link;
+    }
+    for (const {link} of group) {
+      if (link === current) link.setAttribute('aria-current','location');
+      else link.removeAttribute('aria-current');
+    }
+  }
+}
+window.addEventListener('scroll', updateLocation, { passive: true });
 new ResizeObserver(updateLocation).observe(document.querySelector('main'));
 updateLocation();
 
@@ -56,6 +101,9 @@ const themes = document.querySelectorAll('.theme button');
 function showTheme(theme) {
   root.dataset.theme = theme;
   root.classList.toggle('system-dark', theme === 'auto' && scheme.matches);
+  const dark = theme === 'dark' || (theme === 'auto' && scheme.matches);
+  document.querySelector('.switch').src = dark ? 'site/switch-dark.webp' : 'site/switch.webp';
+  document.querySelector('meta[name="theme-color"]').content = dark ? '#111316' : '#ffffff';
   themes.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.theme === theme)));
 }
 let preference = 'auto';
