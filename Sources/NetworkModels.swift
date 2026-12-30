@@ -96,6 +96,19 @@ struct PortMap: Codable, Equatable {
         var availability: String?
         var advisory: String?
         var vlan: String?
+        var ambiguous: Bool?
+        var area: String?
+        var services: [String]?
+    }
+    struct Port: Codable, Equatable {
+        var device: String
+        var name: String
+        var state: String?
+        var speed: String?
+        var vlan: String?
+        var poe: String?
+        var utilization: String?
+        var uplink: Bool?
     }
     struct Link: Codable, Equatable {
         var a: String
@@ -107,6 +120,8 @@ struct PortMap: Codable, Equatable {
         var vlan: String?
         var poe: String?
         var utilization: String?
+        var trunk: Bool?
+        var aggregate: Bool?
         var reported: Bool { evidence == "controller" || evidence == "lldp" }
         func neighbor(of id: String) -> String? { id == a ? b : (id == b ? a : nil) }
         func port(_ id: String) -> String { id == a ? portA : portB }
@@ -116,6 +131,12 @@ struct PortMap: Codable, Equatable {
     var interface: String
     var nodes: [Station]
     var links: [Link]
+    // Scope identifies a source, account, site and inventory selection. A missing
+    // scope on a legacy map never implies it belongs to the next map we read.
+    var scope: String? = nil
+    var complete: Bool? = nil
+    var ports: [Port]? = nil
+    var provider: String? = nil
     var date: Date? {
         let iso = ISO8601DateFormatter()
         if let date = iso.date(from: observed) { return date }
@@ -170,12 +191,25 @@ struct PortMap: Codable, Equatable {
         let map = try JSONDecoder().decode(PortMap.self, from: data)
         let ids = Set(map.nodes.map(\.id))
         func safe(_ s: String) -> Bool { !s.isEmpty && s == clean(s, limit: 100) }
-        guard map.version == 1, map.date != nil, safe(map.interface),
+        guard map.version == 1, safe(map.observed), map.date != nil, safe(map.interface),
+              [map.provider, map.scope].compactMap({ $0 }).allSatisfy(safe),
+              (map.ports?.count ?? 0) <= 4096,
               (1...512).contains(map.nodes.count), map.links.count <= 1024,
               map.nodes.count == ids.count, ids.contains("mac"), map.node("mac")?.ip != nil else { throw Invalid.malformed }
         for device in map.nodes {
-            let values = [device.id, device.name, device.role] + [device.vendor, device.model, device.ip, device.firmware, device.availability, device.advisory, device.vlan].compactMap { $0 }
+            let values = [device.id, device.name, device.role] + [device.vendor, device.model, device.ip, device.firmware, device.availability, device.advisory, device.vlan, device.area].compactMap { $0 }
+            let services = device.services ?? []
+            guard services.count <= 256, services.allSatisfy(safe), Set(services).count == services.count else {
+                throw Invalid.malformed
+            }
             guard values.allSatisfy(safe) else { throw Invalid.malformed }
+        }
+        var portIDs = Set<String>()
+        for port in map.ports ?? [] {
+            guard ids.contains(port.device), safe(port.name),
+                  portIDs.insert(port.device + "\u{1f}" + port.name).inserted,
+                  [port.state, port.speed, port.vlan, port.poe, port.utilization].compactMap({ $0 }).allSatisfy(safe)
+            else { throw Invalid.malformed }
         }
         for e in map.links {
             guard e.a != e.b, ids.contains(e.a), ids.contains(e.b), safe(e.portA), safe(e.portB),
@@ -196,11 +230,16 @@ struct NetworkSnapshot: Codable, Identifiable {
     var services: [String]?       // nil = no comparable observation
     var infrastructure: PortMap? = nil
     var interfaces: [String]? = nil
+    var environmentID: UUID? = nil
+    var sessionID: UUID? = nil
+    var neighborDate: Date? = nil
+    var servicesDate: Date? = nil
 
     struct Change {
         var field: String
         var old: String
         var new: String
+        var key: String? = nil
     }
     func changes(from old: NetworkSnapshot) -> [Change] {
         var changes = [Change]()
@@ -344,6 +383,6 @@ enum SampleNetwork {
             .init(a: "proxmox", portA: "VM", b: "k8s", portB: "Guest", evidence: "logical")
         ]
         return PortMap(version: 1, observed: changed ? "2026-01-15T12:00:30Z" : "2026-01-15T12:00:10Z",
-                       interface: "en8", nodes: nodes, links: links)
+                       interface: "en8", nodes: nodes, links: links, scope: "sample.lab", complete: true, provider: "Lab controller")
     }
 }

@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import CryptoKit
 
 enum ProviderKind: String, Codable, CaseIterable {
     case unifi = "UniFi"
@@ -43,6 +44,21 @@ struct ProviderProfile: Codable, Equatable {
     var scope = ""
     var detail = ""
     var omadaAPIKey = false
+    // Absent on per-provider Keychain entries from 1.2. Replacing a credential
+    // starts a fresh comparison scope without hashing or storing the secret.
+    var label: String?
+    var revision: UUID?
+
+    func inventoryScope(selection: String = "") -> String {
+        var endpoint = URLComponents(string: origin)
+        if endpoint?.port == 443 { endpoint?.port = nil }
+        endpoint?.path = ""
+        let policy = omadaAPIKey ? "api-key" : "default"
+        let values = [kind.rawValue, endpoint?.string?.lowercased() ?? "", scope, detail,
+                      policy, label ?? "", revision?.uuidString ?? "", selection]
+        return "source-" + SHA256.hash(data: Data(values.joined(separator: "\0").utf8))
+            .prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
 
     init(_ kind: ProviderKind) {
         self.kind = kind
@@ -60,6 +76,9 @@ struct ProviderProfile: Codable, Equatable {
     }
 
     func validated() throws -> URLComponents {
+        if let label {
+            guard !label.isEmpty, label.count <= 50, label == clean(label) else { throw ProviderIssue.scope }
+        }
         guard origin.utf8.count <= 300, origin.hasPrefix("https://"),
               !origin.contains("%"), !origin.contains("\\"),
               origin.utf8.allSatisfy({ (33...126).contains($0) }),

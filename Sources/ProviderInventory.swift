@@ -11,6 +11,8 @@ struct ProviderPort: Identifiable {
     var poe: String?
     var utilization: String?
     var uplink = false
+    var trunk: Bool?
+    var aggregate: Bool?
     var id: String { device + "/" + name }
     var summary: String {
         [uplink ? "Uplink" : nil, state, speed, vlan.map { "VLAN " + $0 }, poe.map { "PoE " + $0 }, utilization]
@@ -20,6 +22,11 @@ struct ProviderPort: Identifiable {
 
 struct ProviderInventory {
     var observed = Date()
+    var scope: String?
+    var provider: String?
+    // Current APIs list what this user can see right now. Even a terminal
+    // page cannot prove that privileges and controller visibility are unchanged.
+    var complete = false
     var devices = [PortMap.Station]()
     var links = [PortMap.Link]()
     var ports = [ProviderPort]()
@@ -28,7 +35,15 @@ struct ProviderInventory {
     var lastSeen = [String: String]() // informational only, never an availability transition
 
     static func sample(_ map: PortMap) -> ProviderInventory {
-        var items = ProviderInventory(devices: map.nodes, links: map.links)
+        var items = ProviderInventory(observed: ISO8601DateFormatter().date(from: map.observed) ?? .distantPast,
+                                      scope: map.scope, provider: map.provider, complete: map.complete == true,
+                                      devices: map.nodes, links: map.links)
+        if let ports = map.ports {
+            items.ports = ports.map { ProviderPort(device: $0.device, name: $0.name, state: $0.state,
+                                                    speed: $0.speed, vlan: $0.vlan, poe: $0.poe,
+                                                    utilization: $0.utilization, uplink: $0.uplink == true) }
+            return items
+        }
         var seen = Set<String>()
         for unit in map.nodes where unit.role == "switch" {
             for edge in map.links(at: unit.id) where edge.reported {
@@ -44,9 +59,14 @@ struct ProviderInventory {
         guard link.kind == "Ethernet", link.status == "Active", let ip = link.ipv4?.components(separatedBy: "/").first else { return nil }
         let matches = devices.filter { $0.ip == ip }
         guard matches.count == 1, let client = matches.first, wired.contains(client.id),
+              client.ambiguous != true,
+              links.filter({ $0.a == client.id || $0.b == client.id }).count == 1,
               let edge = links.first(where: { $0.b == client.id && $0.evidence == "controller" }),
-              links.filter({ $0.a == edge.a && $0.portA == edge.portA }).count == 1,
-              !ports.contains(where: { $0.uplink && $0.device == edge.a && $0.name == edge.portA }) else {
+              edge.trunk != true, edge.aggregate != true,
+              links.filter({ ($0.a == edge.a || $0.b == edge.a) && $0.port(edge.a) == edge.portA }).count == 1,
+              !ports.contains(where: {
+                  ($0.uplink || $0.trunk == true || $0.aggregate == true) && $0.device == edge.a && $0.name == edge.portA
+              }) else {
             return nil
         }
         return client
@@ -68,8 +88,11 @@ struct ProviderInventory {
                 if edges[i].b == client.id { edges[i].b = "mac"; edges[i].portB = link.id }
             }
         }
+        let rows = ports.map { PortMap.Port(device: $0.device, name: $0.name, state: $0.state, speed: $0.speed,
+                                             vlan: $0.vlan, poe: $0.poe, utilization: $0.utilization, uplink: $0.uplink) }
         let snapshot = PortMap(version: 1, observed: ISO8601DateFormatter().string(from: observed),
-                               interface: link.id, nodes: [local] + nodes, links: edges)
+                               interface: link.id, nodes: [local] + nodes, links: edges,
+                               scope: scope, complete: complete, ports: rows.isEmpty ? nil : rows, provider: provider)
         return try PortMap.decode(JSONEncoder().encode(snapshot))
     }
 }
@@ -136,6 +159,9 @@ final class ProviderReader {
     }
 
     func read() async throws -> ProviderInventory {
+        try Task.checkCancellation()
+        result.scope = profile.inventoryScope()
+        result.provider = [profile.kind.rawValue, profile.label].compactMap { $0 }.joined(separator: " · ")
         switch profile.kind {
         case .unifi: try await unifi()
         case .meraki: try await meraki()
@@ -166,6 +192,7 @@ final class ProviderReader {
     // Build page numbers locally. Never use a URL, query, header or cursor from a response.
     func pages(_ path: [String], field: String, parameters: [String: String] = [:]) async throws -> [ProviderRow] {
         var rows = [ProviderRow]()
+        var expected: Int?
         for page in 1...6 {
             var query = parameters
             if profile.kind == .omada {
@@ -186,9 +213,15 @@ final class ProviderReader {
             rows += items
             guard rows.count <= 511 else { throw ProviderIssue.limit }
             let total = body.exact("totalCount") ?? body.exact("totalRows") ?? body.exact("total")
-            if let n = total.flatMap(Int.init) {
-                guard (0...511).contains(n) else { throw ProviderIssue.limit }
-                if n <= rows.count { return rows }
+            if let total {
+                guard let n = Int(total), n >= rows.count, expected == nil || expected == n else { throw ProviderIssue.format }
+                guard n <= 511 else { throw ProviderIssue.limit }
+                expected = n
+            } else if ["totalCount", "totalRows", "total"].contains(where: { body[$0] != nil }) {
+                throw ProviderIssue.format
+            }
+            if let expected {
+                if expected == rows.count { return rows }
                 guard !items.isEmpty else { throw ProviderIssue.format }
             } else if items.count < 100 { return rows }
         }
@@ -197,10 +230,7 @@ final class ProviderReader {
 
     // Native keys stay out of exported graphs and baselines. Scope the stable ID to the controller.
     func id(_ category: String, _ key: String) -> String {
-        let site = profile.kind == .omada ? profile.detail : ""
-        let scope = profile.kind == .proxmox || profile.kind == .mikrotik ? "" : profile.scope
-        let origin = profile.origin.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let input = [profile.kind.rawValue, origin, scope, site, category, key].joined(separator: "\0")
+        let input = [profile.inventoryScope(), category, key].joined(separator: "\0")
         return "inventory-" + SHA256.hash(data: Data(input.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
@@ -222,7 +252,8 @@ final class ProviderReader {
         guard result.links.count < 1024 else { throw ProviderIssue.limit }
         result.links.append(.init(a: a, portA: portA, b: b, portB: portB, evidence: evidence,
                                   speed: metrics?.speed, vlan: vlan ?? metrics?.vlan,
-                                  poe: metrics?.poe, utilization: metrics?.utilization))
+                                  poe: metrics?.poe, utilization: metrics?.utilization,
+                                  trunk: metrics?.trunk, aggregate: metrics?.aggregate))
     }
 
     func assignment(_ client: PortMap.Station, device: String?, port: String?) throws {

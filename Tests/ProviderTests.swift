@@ -48,6 +48,57 @@ private final class ProviderFixture {
     }
 }
 
+private func checkProviderScoping() async throws {
+    // The earlier reader scoped node IDs but discarded provenance on the map.
+    let local = SampleNetwork.link(false)
+    func report(_ kind: ProviderKind, _ scope: String, _ detail: String = "") async throws -> [String: Any] {
+        let items: [(String, String)] = kind == .meraki ? [
+            ("/api/v1/networks/" + scope + "/devices", #"[{"serial":"Unit","name":"Desk"}]"#),
+            ("/api/v1/networks/" + scope + "/clients?perPage=512&timespan=300", "[]")
+        ] : [
+            ("/api2/json/cluster/resources", #"{"data":[{"id":"node/Desk","type":"node","node":"Desk"}]}"#)
+        ]
+        let inventory = try await ProviderFixture(kind, scope: scope, detail: detail, steps: items).read()
+        let map = try inventory.map(on: local, confirmClient: false)
+        let data = try JSONEncoder().encode(map)
+        let copy = String(decoding: data, as: UTF8.self)
+        precondition(!copy.contains(ProviderFixture.key) && !copy.contains(scope))
+        return try JSONSerialization.jsonObject(with: data) as! [String: Any]
+    }
+    let first = try await report(.meraki, "site1")
+    let repeatRead = try await report(.meraki, "site1")
+    let otherTenant = try await report(.meraki, "site2")
+    let otherDetail = try await report(.meraki, "site1", "filter")
+    let cluster = try await report(.proxmox, "audit@pve!inventory")
+    let scopes = [first, otherTenant, otherDetail, cluster].compactMap { $0["scope"] as? String }
+    precondition(scopes.count == 4 && Set(scopes).count == 4, "Controller, tenant and detail scope must survive conversion to PortMap")
+    precondition(first["scope"] as? String == repeatRead["scope"] as? String)
+    precondition(first["complete"] as? Bool == false, "Recent clients do not establish removals")
+    precondition(cluster["complete"] as? Bool == false, "Permission-filtered views do not establish removals")
+
+    var profile = ProviderProfile(.unifi)
+    profile.origin = "https://controller.example"
+    profile.scope = "site1"
+    let legacy = profile.inventoryScope()
+    profile.origin = "https://CONTROLLER.example:443/"
+    precondition(legacy == profile.inventoryScope())
+    profile.origin = "https://other.example"
+    precondition(legacy != profile.inventoryScope())
+    let anonymous = profile.inventoryScope()
+    profile.label = "Workshop"
+    let named = profile.inventoryScope()
+    profile.revision = UUID()
+    let replaced = profile.inventoryScope()
+    let restored = try JSONDecoder().decode(ProviderProfile.self, from: JSONEncoder().encode(profile))
+    precondition(restored.inventoryScope() == replaced)
+    precondition(Set([anonymous, named, replaced]).count == 3)
+    profile.revision = UUID()
+    precondition(profile.inventoryScope() != replaced)
+    let old = #"{"kind":"UniFi","origin":"https://controller.example","scope":"site1","detail":"","omadaAPIKey":false}"#
+    let migrated = try JSONDecoder().decode(ProviderProfile.self, from: Data(old.utf8))
+    precondition(migrated.inventoryScope() == legacy)
+}
+
 private func checkProviderAccess() async throws {
     var profile = ProviderProfile(.unifi)
     profile.scope = "site"
@@ -199,6 +250,17 @@ private func checkProviderMeraki() async throws {
     let local = SampleNetwork.link(false)
     let map = try inventory.map(on: local, confirmClient: true)
     precondition(map.attachment == "Edge · 2")
+    precondition(map.ports?.map(\.name) == ["2", "48"] && map.ports?.last?.uplink == true)
+    precondition(map.provider == "Cisco Meraki" && map.complete == false)
+    var conflict = inventory
+    conflict.links.append(.init(a: inventory.devices[3].id, portA: "Client", b: inventory.devices[0].id, portB: "2", evidence: "controller"))
+    precondition(conflict.candidate(on: local) == nil)
+    conflict = inventory
+    conflict.links[1].trunk = true
+    precondition(conflict.candidate(on: local) == nil)
+    conflict.links[1].trunk = false
+    conflict.links[1].aggregate = true
+    precondition(conflict.candidate(on: local) == nil)
     precondition(map.path(to: inventory.devices[1].id).count == 3)
     var shared = inventory
     shared.links.append(.init(a: inventory.devices[0].id, portA: "2", b: inventory.devices[3].id, portB: "Client", evidence: "controller"))
@@ -257,6 +319,15 @@ private func checkProviderFailures() async throws {
         } catch ProviderIssue.format {}
     }
     let page = "/proxy/network/integration/v1/sites/s/devices?limit=100&offset=0"
+    for last in [#"{"data":[]}"#, #"{"data":[],"totalCount":1}"#, #"{"data":[],"totalCount":"bad"}"#] {
+        do {
+            _ = try await ProviderFixture(.unifi, scope: "s", steps: [
+                (page, #"{"data":[{"id":"first"}],"totalCount":2}"#),
+                (page.replacingOccurrences(of: "offset=0", with: "offset=1"), last)
+            ]).read()
+            preconditionFailure("Partial inventory must not replace an earlier observation")
+        } catch ProviderIssue.format {}
+    }
     do {
         _ = try await ProviderFixture(.unifi, scope: "s", steps: [(page, #"{"data":[],"totalCount":512}"#)]).read()
         preconditionFailure("Expected page limit")
@@ -295,6 +366,7 @@ func testProviders() throws {
     Task.detached {
         defer { run.done.signal() }
         do {
+            try await checkProviderScoping()
             try await checkProviderAccess()
             try await checkProviderControllers()
             try await checkProviderMeraki()
