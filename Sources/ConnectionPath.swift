@@ -8,7 +8,7 @@ extension ConnectionRoom {
         var target: UUID?
     }
     private func hops(_ snapshot: NetworkSnapshot) -> [Hop] {
-        let records = app.showingSaved ? (app.activePlace?.records ?? []) : app.currentHardware
+        let records = connectionHardware
         let chain = AtlasGraph.accessories(records, for: snapshot.link.id, saved: app.showingSaved)
         var path = [Hop(title: "This Mac", caption: snapshot.link.id, role: .computer)]
         for device in chain.dropLast() {
@@ -17,80 +17,114 @@ extension ConnectionRoom {
         let usb = chain.last?.device.link.map { "USB " + $0 }
         path.append(.init(title: chain.last?.name ?? snapshot.link.kind, caption: usb ?? snapshot.link.status,
                           role: AtlasGraph.Role(snapshot.link.kind), target: chain.last?.id))
-        if let report = snapshot.infrastructure, let port = report.reportedSwitch {
+        if let report = snapshot.infrastructure, report.matches(snapshot.link), !report.isOld(at: snapshot.date),
+           let port = report.reportedSwitch {
             path.append(.init(title: report.node(port.device)?.name ?? "Switch", caption: "Port " + port.name, role: .switch))
         } else if let neighbor = snapshot.neighbor {
             path.append(.init(title: neighbor, caption: "LLDP", role: .switch))
         }
         return path
     }
-    func path(_ snapshot: NetworkSnapshot) -> some View {
+    func path(_ guide: ConnectionGuide) -> some View {
+        let snapshot = guide.snapshot
         let route = hops(snapshot)
-        let traffic = snapshot.link.media == "100 Mb/s" ? TelemetrySample.reduced : TelemetrySample.standard
-        let download = app.showingSaved ? nil : (app.demo ? TrafficPlot.rate(traffic.points.last?.received) : rate)
-        let changed = !app.showingSaved && changes.contains { ["Ethernet media", "Reported switch port"].contains($0.field) }
-        return VStack(spacing: 12) {
+        let changed = guide.changes.contains { ["Ethernet media", "Reported switch port"].contains($0.field) }
+        return VStack(spacing: 10) {
             Divider()
             HStack(spacing: 0) {
                 ForEach(Array(route.enumerated()), id: \.offset) { index, hop in
                     let last = index == route.count - 1
-                    Button {
-                        if let record = hop.target { app.navigate(record) }
-                        else if hop.role == .switch { app.portFocus = "mac" }
-                        else { app.openPage(.overview) }
-                    } label: {
-                        VStack(spacing: 3) {
-                            AtlasIcon(role: hop.role).frame(width: 65, height: 49)
-                            Text(hop.title).fontWeight(.semibold).lineLimit(1)
-                            Text(hop.caption).font(.callout).foregroundColor(last && changed ? amber : .secondary)
-                                .lineLimit(1).monospacedDigit()
-                        }.frame(maxWidth: .infinity).contentShape(Rectangle())
-                    }.buttonStyle(.plain).help(hop.title + " · " + hop.caption)
-                    .background(GeometryReader { proxy in
-                        if !last {
-                            let affected = index == route.count - 2 && changed
-                            let length = max(0, proxy.size.width - 60)
-                            Rectangle().fill(affected ? amber : Color.secondary.opacity(0.6))
-                                .frame(width: length, height: affected ? 2.5 : 1.5)
-                                .position(x: proxy.size.width, y: 25)
-                        }
-                    })
+                    hopView(hop, highlight: last && changed)
+                        .background(GeometryReader { proxy in
+                            if !last {
+                                let affected = index == route.count - 2 && changed
+                                let length = max(0, proxy.size.width - 60)
+                                Rectangle().fill(affected ? amber : Color.secondary.opacity(contrast == .increased ? 1 : 0.6))
+                                    .frame(width: length, height: affected ? 2.5 : 1.5)
+                                    .position(x: proxy.size.width, y: 25)
+                            }
+                        })
                 }
             }
-            HStack {
-                if !snapshot.link.media.isEmpty {
-                    Text("Negotiated " + snapshot.link.kind + " · " + snapshot.link.media).fontWeight(.medium)
-                } else { Text(snapshot.link.kind + " rate unavailable") }
-                Spacer()
-                if let download {
-                    Text("Measured ↓ " + download).monospacedDigit().foregroundColor(.secondary)
+            HStack(spacing: 10) {
+                let link = snapshot.link
+                if !link.media.isEmpty {
+                    Text("Negotiated " + link.kind + " · " + link.media).fontWeight(.medium)
+                } else if link.kind == "Ethernet" {
+                    Text("Ethernet link speed unavailable").foregroundColor(.secondary)
+                } else if let security = link.wifiSecurity {
+                    Text("Wi-Fi security · " + security)
                 }
-                if !app.showingSaved { Button("Activity") { app.openPage(.traffic) }.buttonStyle(.link) }
+                Spacer(minLength: 0)
+                if !app.showingSaved {
+                    if let source = ConnectionTraffic.source(app, snapshot: snapshot, foreground: foreground) {
+                        ConnectionTraffic(source: source).id(source)
+                    }
+                    Button("Activity") { app.openPage(.traffic) }.buttonStyle(.link)
+                        .accessibilityLabel("Activity on " + link.id)
+                }
             }.font(.callout)
-            Divider()
         }
     }
-    func unknown(_ snapshot: NetworkSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Label(snapshot.neighbor == nil ? "Switch port unknown" : "LLDP · " + (snapshot.neighbor ?? ""), systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
-            Text(!app.showingSaved && net.mapOld ? "The last switch report expired. Read the source again to verify the port." :
-                 "macOS reports local settings. A client address alone cannot identify a socket. Add a dated switch report, an LLDP neighbor or a label you verified yourself.")
-                .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-            if !app.showingSaved && !app.demo {
-                HStack {
+
+    @ViewBuilder private func hopView(_ hop: Hop, highlight: Bool) -> some View {
+        let icon = VStack(spacing: 3) {
+            AtlasIcon(role: hop.role).frame(width: 65, height: 49)
+            Text(hop.title).fontWeight(.semibold).lineLimit(1)
+            Text(hop.caption).font(.callout).foregroundColor(highlight ? amber : .secondary)
+                .lineLimit(1).monospacedDigit()
+        }.frame(maxWidth: .infinity).contentShape(Rectangle()).help(hop.title + " · " + hop.caption)
+        if app.showingSaved && hop.role != .switch {
+            icon.accessibilityElement(children: .combine)
+        } else {
+            Button {
+                if hop.role == .switch { app.portFocus = "mac" }
+                else if let record = hop.target { app.navigate(record) }
+                else { app.openPage(.overview) }
+            } label: { icon }
+            .buttonStyle(.plain).accessibilityLabel(hop.title + ", " + hop.caption)
+            .accessibilityHint(hop.role == .switch ? "Select this Mac’s reported port" : "Inspect connection details")
+        }
+    }
+
+    func unknown(_ guide: ConnectionGuide) -> some View {
+        let snapshot = guide.snapshot
+        let title = snapshot.neighbor.map { "LLDP · " + $0 } ?? "Switch port unknown"
+        return VStack(alignment: .leading, spacing: 8) {
+            Divider()
+            HStack {
+                Label(title, systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
+                Spacer()
+                if !app.showingSaved && !app.demo {
                     Button("Find my port…") { app.openPage(.map) }
-                    Button("Controller…") { app.openPage(.providers) }
-                    Button("Import report…") { net.openReport() }
-                    Button("Read local LLDP") { net.readNotice() }
+                }
+            }
+            if guide.expired {
+                Text("Report expired" + (net.inventory?.date.map { " · " + app.stamp($0) } ?? "") +
+                     ". Read the source again to verify the port.").foregroundColor(amber)
+            } else if snapshot.neighbor == nil {
+                Text(app.showingSaved ? "This version has no verified switch assignment." :
+                    "No switch assignment reported for " + snapshot.link.id + ". A local address alone can’t identify a port.")
+                    .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if !app.showingSaved && !app.demo {
+                DisclosureGroup("Switch sources") {
+                    HStack {
+                        Button("Controller…") { app.openPage(.providers) }
+                        Button("Import report…") { net.openReport() }
+                        Button("Read local LLDP") { net.readNotice() }
+                        Spacer()
+                    }.padding(.vertical, 5)
                 }
             }
         }
     }
 
-    func ports(_ face: PortFace, _ snapshot: NetworkSnapshot) -> some View {
+    func ports(_ face: PortFace) -> some View {
         let selected = face.jack(for: app.portFocus)
         let count = face.jacks.filter(\.up).count
-        return VStack(alignment: .leading, spacing: 11) {
+        return VStack(alignment: .leading, spacing: 10) {
+            Divider()
             HStack {
                 Text(face.name).font(.headline).lineLimit(1)
                 Text("\(count) active · \(face.jacks.count) reported").foregroundColor(.secondary)
@@ -104,21 +138,7 @@ extension ConnectionRoom {
             }
             if list || !face.grid {
                 Text("Reported ports · physical layout unknown").font(.caption).foregroundColor(.secondary)
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(face.jacks) { jack in
-                            Button { choose(jack) } label: {
-                                HStack {
-                                    Text(jack.id).frame(minWidth: 52, alignment: .leading)
-                                    Text(jack.title).lineLimit(1)
-                                    Spacer()
-                                    Text(jack.speed ?? "—")
-                                    Text(jack.vlan.map { "VLAN " + $0 } ?? "—")
-                                }.padding(6).contentShape(Rectangle())
-                            }.buttonStyle(.plain).background(selected?.id == jack.id ? Color.blue.opacity(0.14) : .clear)
-                        }
-                    }
-                }.frame(height: min(166, CGFloat(face.jacks.count * 32)))
+                portList(face, selected: selected)
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 8), spacing: 5) {
                     ForEach(face.jacks) { jack in
@@ -150,6 +170,27 @@ extension ConnectionRoom {
             } else { Text("No comparable port for this selection in the report.").foregroundColor(.secondary) }
         }
     }
+    private func portList(_ face: PortFace, selected: PortFace.Jack?) -> some View {
+        ScrollView {
+            LazyVStack(spacing: 2) {
+                ForEach(face.jacks) { jack in
+                    let chosen = selected?.id == jack.id
+                    Button { choose(jack) } label: {
+                        HStack {
+                            Text(jack.id).frame(minWidth: 52, alignment: .leading)
+                            Text(jack.title).lineLimit(1)
+                            Spacer()
+                            Text(jack.speed ?? "—")
+                            Text(jack.vlan.map { "VLAN " + $0 } ?? "—")
+                        }.padding(6).contentShape(Rectangle())
+                    }.buttonStyle(.plain).background(chosen ? Color.blue.opacity(0.14) : Color.clear)
+                    .accessibilityLabel(Text(jack.spokenName))
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+                }
+            }
+        }.frame(height: min(166, CGFloat(face.jacks.count * 32)))
+    }
+
     private func portButton(_ jack: PortFace.Jack, selected: Bool, mac: Bool) -> some View {
         Button { choose(jack) } label: {
             HStack(spacing: 5) {
@@ -160,59 +201,89 @@ extension ConnectionRoom {
             }.frame(maxWidth: .infinity).frame(height: 32)
                 .foregroundColor(selected ? .white : jack.up ? .primary : .secondary)
                 .background(selected ? Color.blue : panel, in: RoundedRectangle(cornerRadius: 5))
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(selected ? Color.blue : Color.secondary.opacity(0.24)))
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(selected ? Color.blue : Color.secondary.opacity(contrast == .increased ? 0.8 : 0.24)))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).help("Port " + jack.id + " · " + jack.title)
-            .accessibilityLabel("Port " + jack.id + ", " + jack.title + ", " + (jack.info?.state ?? "state unavailable"))
+            .accessibilityLabel(Text(jack.spokenName))
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
     private func choose(_ jack: PortFace.Jack) {
         app.portFocus = jack.stations.count == 1 ? jack.stations[0].id : "#port:" + jack.id
     }
-    var review: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Divider()
-            HStack {
-                Text("Saved → Current").font(.headline)
-                Spacer()
-                Button("Timeline") { app.go(.timeline) }.buttonStyle(.link)
-                Button("Check again") { app.checkAgain() }.buttonStyle(.borderedProminent)
-                    .disabled(net.busy || net.baseline == nil).keyboardShortcut("r")
-            }
-            if let status = app.checkStatus {
-                Label(status.rawValue, systemImage: [.recovered,.matching].contains(status) ? "checkmark.circle" : "info.circle")
-                    .fontWeight(.semibold)
-                if status == .unverified { Text("A fresh comparable reading is missing. Reopen the source to verify the port.").foregroundColor(.secondary) }
-            }
-            if let now = net.current, let base = app.referenceFor(now) {
-                ForEach(Array(changes.enumerated()), id: \.offset) { _, change in
-                    HStack {
-                        Text(change.field).frame(width: 145, alignment: .leading)
-                        Text(change.old).foregroundColor(.secondary)
-                        Image(systemName: "arrow.right").font(.caption)
-                        Text(change.new).fontWeight(.semibold)
-                        Spacer()
-                        Text(change.origin(now)).font(.caption).foregroundColor(.secondary)
-                    }.textSelection(.enabled)
-                }
-                let missing = now.unavailable(from: base)
-                if !missing.isEmpty { Text("Unverified · " + missing.joined(separator: ", ")).foregroundColor(.secondary) }
-                if changes.contains(where: { $0.field == "Ethernet media" }) {
-                    let jack = now.infrastructure?.reportedSwitch.map { " on port " + $0.name } ?? ""
-                    Text("Try a known-good cable" + jack + ", then check the link speed again.").fixedSize(horizontal: false, vertical: true)
-                } else if changes.isEmpty && app.checkStatus == nil { Text("No differences in comparable settings.").foregroundColor(.secondary) }
-            } else {
-                Text("Save this setup to compare future observations on this interface.")
-            }
-            Button("Review hardware and security findings") { app.go(.security) }.buttonStyle(.link)
+}
+
+extension NetworkSnapshot.Change {
+    enum Source { case local, lldp, bonjour, report }
+
+    // A provider's display name cannot turn its data into a local reading.
+    var source: Source {
+        if key?.hasPrefix("Bonjour\u{1f}") == true { return .bonjour }
+        if field == "LLDP neighbor" { return .lldp }
+        return key == nil ? .local : .report
+    }
+
+    func origin(_ reading: NetworkSnapshot) -> String {
+        switch source {
+        case .local: return "macOS"
+        case .lldp: return "LLDP"
+        case .bonjour: return "Bonjour"
+        case .report: return reading.infrastructure?.provider ?? "Report"
+        }
+    }
+
+    func observed(_ reading: NetworkSnapshot) -> Date? {
+        switch source {
+        case .local: return reading.linkDate
+        case .lldp: return reading.neighborDate
+        case .bonjour: return reading.servicesDate
+        case .report: return reading.infrastructure?.date
         }
     }
 }
 
-extension NetworkSnapshot.Change {
-    func origin(_ reading: NetworkSnapshot) -> String {
-        if key?.hasPrefix("Bonjour\u{1f}") == true { return "Bonjour" }
-        if field == "LLDP neighbor" { return "LLDP" }
-        return key == nil ? "macOS" : reading.infrastructure?.provider ?? "Report"
+/// Removing or replacing this view discards both counter samples. A new path,
+/// session or foreground interval must supply its own pair before showing a rate.
+struct ConnectionTraffic: View {
+    enum Source: Hashable {
+        case sample(slow: Bool)
+        case local(String, String, UUID)
+    }
+    let source: Source
+    @State private var rate: String?
+    @State private var unavailable = false
+
+    static func source(_ app: Pilot, snapshot: NetworkSnapshot, foreground: Bool) -> Source? {
+        let net = app.network
+        let link = snapshot.link
+        guard !app.showingSaved, snapshot.id != net.baseline?.id, !net.stale,
+              link.status != "Inactive", net.selected == link,
+              snapshot.sessionID == net.sessionID, let observed = net.observed, snapshot.linkDate == observed else { return nil }
+        if app.demo && net.sample { return .sample(slow: link.media == "100 Mb/s") }
+        guard !app.demo, !net.sample, foreground, app.showingWindow, !app.cadence.expired(observed, now: net.clock) else { return nil }
+        return .local(link.id, link.anchor + "|" + link.media, net.sessionID)
+    }
+
+    var body: some View {
+        Group {
+            switch source {
+            case .sample(let slow):
+                let history = slow ? TelemetrySample.reduced : TelemetrySample.standard
+                Text("Sample download · " + TrafficPlot.rate(history.points.last?.received))
+            case .local(let id, _, _):
+                Text(rate.map { "Measured download · " + $0 } ?? (unavailable ? "Download unavailable" : "Measuring download…"))
+                    .task {
+                        rate = nil
+                        var history = TrafficHistory()
+                        while !Task.isCancelled {
+                            let sample = await TelemetryCounters.sample(id)
+                            guard !Task.isCancelled else { return }
+                            history.ingest(sample)
+                            unavailable = sample?.up != true
+                            rate = history.points.last.map { TrafficPlot.rate($0.received) }
+                            do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+                        }
+                    }
+            }
+        }.monospacedDigit().foregroundColor(.secondary)
     }
 }
