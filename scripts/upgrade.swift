@@ -6,14 +6,41 @@ private struct Failure: Error, CustomStringConvertible {
     init(_ message: String) { description = message }
 }
 
-// This updater is intentionally limited to local ad hoc builds made by setup.
-// A signed distribution must never be downgraded to a locally signed build.
-private struct Build: Equatable {
-    static let identifier = "com.jpcc0.PortPilot"
+private struct Release: Equatable {
     let version: [Int]
     let build: Int
-    let hash: Data
     var title: String { version.map(String.init).joined(separator: ".") + " (\(build))" }
+
+    init(_ plist: [String: Any]) throws {
+        guard let name = plist["CFBundleShortVersionString"] as? String,
+              let number = plist["CFBundleVersion"] as? String, let value = Int(number), value > 0 else {
+            throw Failure("Missing or invalid PortPilot version.")
+        }
+        let components = name.components(separatedBy: ".").compactMap(Int.init)
+        guard components.count == 3, components.allSatisfy({ $0 >= 0 }),
+              components.map(String.init).joined(separator: ".") == name else {
+            throw Failure("Expected a three-part PortPilot version.")
+        }
+        version = components
+        build = value
+    }
+
+    func requireUpgrade(from old: Release) throws {
+        guard self != old else {
+            throw Failure("Already installed \(title). No upgrade needed. Use ./scripts/setup to run checkout changes.")
+        }
+        guard build > old.build, !version.lexicographicallyPrecedes(old.version) else {
+            throw Failure("Installed \(old.title). Cannot upgrade to \(title). Use a higher build with the same or newer version.")
+        }
+    }
+}
+
+// The source manifest can rule out an upgrade early. Only signed bundle
+// metadata is used for the actual install, exchange and rollback checks.
+private struct Build: Equatable {
+    static let identifier = "com.jpcc0.PortPilot"
+    let release: Release
+    let hash: Data
 
     init(_ url: URL) throws {
         var code: SecStaticCode?
@@ -29,23 +56,13 @@ private struct Build: Equatable {
               let plist = info[kSecCodeInfoPList as String] as? [String: Any],
               plist["CFBundleIdentifier"] as? String == Self.identifier,
               plist["CFBundleExecutable"] as? String == "PortPilot" else {
-            throw Failure("Expected a valid, user-owned PortPilot app with an intact signature.")
+            throw Failure("Cannot verify \(url.path). Check ownership and the app signature before retrying.")
         }
         guard let flags = info[kSecCodeInfoFlags as String] as? UInt32,
               SecCodeSignatureFlags(rawValue: flags).contains(.adhoc) else {
             throw Failure("This copy has a different signing policy. Use an update from its original developer.")
         }
-        guard let name = plist["CFBundleShortVersionString"] as? String,
-              let number = plist["CFBundleVersion"] as? String, let value = Int(number), value > 0 else {
-            throw Failure("Missing or invalid PortPilot version.")
-        }
-        let components = name.components(separatedBy: ".").compactMap(Int.init)
-        guard components.count == 3, components.allSatisfy({ $0 >= 0 }),
-              components.map(String.init).joined(separator: ".") == name else {
-            throw Failure("Expected a three-part PortPilot version.")
-        }
-        version = components
-        build = value
+        release = try Release(plist)
         hash = digest
     }
 }
@@ -68,35 +85,68 @@ private func command(_ binary: URL, _ arguments: [String]) throws {
     task.arguments = arguments
     try task.run()
     task.waitUntilExit()
-    guard task.terminationStatus == 0 else { throw Failure("PortPilot verification or launch failed.") }
+    guard task.terminationReason == .exit, task.terminationStatus == 0 else {
+        let action = arguments == ["--smoke"] ? "Smoke check" : "Launch request"
+        throw Failure("\(action) failed or was interrupted.")
+    }
 }
 
 private func smoke(_ app: URL) throws {
     try command(app.appendingPathComponent("Contents/MacOS/PortPilot"), ["--smoke"])
 }
 
-func upgrade(source: URL, applications: URL, launch: (URL) throws -> Void) throws {
+private func currentBuild(in applications: URL) throws -> Build {
     let installed = applications.appendingPathComponent("PortPilot.app")
     guard ownedDirectory(applications), ownedDirectory(installed) else {
-        throw Failure("No owned copy in ~/Applications. Use ./scripts/setup --install for a first install. Links are refused.")
+        throw Failure("Check ownership of \(installed.path). Links are refused. For a first install, use ./scripts/setup --install.")
     }
     try requireQuit(installed)
-    let old = try Build(installed), new = try Build(source)
-    guard new.build > old.build, !new.version.lexicographicallyPrecedes(old.version) else {
-        throw Failure("Installed \(old.title). Refusing a repeat or downgrade to \(new.title).")
+    return try Build(installed)
+}
+
+// Keep a failed copy away from the destination. Both callers arrange cleanup
+// before copying and compare the signature digest as well as the version.
+private func verifiedCopy(of source: URL, matching build: Build, in work: URL) throws -> URL {
+    let staged = work.appendingPathComponent("PortPilot.app")
+    do {
+        try FileManager.default.copyItem(at: source, to: staged)
+    } catch {
+        throw Failure("Could not stage the app. Check free space and permissions in \(work.deletingLastPathComponent().path). \(error.localizedDescription)")
     }
-    print("Upgrading the local ad hoc build \(old.title) to \(new.title).")
+    guard try Build(staged) == build else { throw Failure("Staged app differs from the build. Rebuild from trusted source.") }
+    return staged
+}
+
+private func install(source: URL, applications: URL) throws {
+    guard ownedDirectory(applications) else { throw Failure("Check ownership of \(applications.path). Links are refused.") }
+    let installed = applications.appendingPathComponent("PortPilot.app")
+    let new = try Build(source)
+    let files = FileManager.default
+    let work = applications.appendingPathComponent(".PortPilot-install-" + UUID().uuidString)
+    try files.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    defer { try? files.removeItem(at: work) }
+    let staged = try verifiedCopy(of: source, matching: new, in: work)
+
+    // A file, directory or dangling link may appear even after preflight.
+    guard ownedDirectory(applications), renamex_np(staged.path, installed.path, UInt32(RENAME_EXCL)) == 0 else {
+        throw Failure("Could not install at \(installed.path). Nothing replaced. Check for a new copy or changed permissions.")
+    }
+    print("Installed verified PortPilot \(new.release.title) at \(installed.path).")
+}
+
+func upgrade(source: URL, applications: URL, launch: (URL) throws -> Void) throws {
+    let installed = applications.appendingPathComponent("PortPilot.app")
+    let old = try currentBuild(in: applications), new = try Build(source)
+    try new.release.requireUpgrade(from: old.release)
+    print("Upgrading the local ad hoc build \(old.release.title) to \(new.release.title).")
     let files = FileManager.default
     let work = applications.appendingPathComponent(".PortPilot-upgrade-" + UUID().uuidString)
     try files.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-    let staged = work.appendingPathComponent("PortPilot.app")
     var retain = false
     defer { if !retain { try? files.removeItem(at: work) } }
-    try files.copyItem(at: source, to: staged)
-    guard try Build(staged) == new else { throw Failure("Staged app does not match the source.") }
+    let staged = try verifiedCopy(of: source, matching: new, in: work)
     try smoke(staged)
-    try requireQuit(installed)
-    guard try Build(installed) == old else { throw Failure("Installed copy changed. Try again.") }
+    guard try currentBuild(in: applications) == old else { throw Failure("Installed copy changed. Try again.") }
 
     // Both entries share a volume. An unsupported filesystem leaves both intact.
     func exchange() -> Bool {
@@ -111,10 +161,10 @@ func upgrade(source: URL, applications: URL, launch: (URL) throws -> Void) throw
         retain = false
     } catch {
         guard exchange() else {
-            throw Failure("Restore failed. Your previous copy remains at ~/Applications/\(work.lastPathComponent)/PortPilot.app.")
+            throw Failure("Restore failed. Quit PortPilot and inspect the previous copy at \(staged.path) before moving anything.")
         }
         retain = false
-        throw Failure("Upgrade failed. Restored \(old.title). \(error)")
+        throw Failure("Upgrade failed. Restored \(old.release.title) at \(installed.path). \(error) Quit PortPilot and retry from a macOS desktop.")
     }
 }
 
@@ -127,6 +177,23 @@ func upgrade(source: URL, applications: URL, launch: (URL) throws -> Void) throw
             }
             let applications = URL(fileURLWithPath: home).appendingPathComponent("Applications")
             let source = URL(fileURLWithPath: ".build/release/PortPilot.app")
+            switch CommandLine.arguments.dropFirst().first {
+            case "--check-upgrade":
+                let old = try currentBuild(in: applications)
+                let manifest = URL(fileURLWithPath: "Resources/Info.plist")
+                let data = try Data(contentsOf: manifest)
+                let plist = try PropertyListSerialization.propertyList(from: data, format: nil)
+                guard let info = plist as? [String: Any] else { throw Failure("Check Resources/Info.plist.") }
+                try Release(info).requireUpgrade(from: old.release)
+                return
+            case "--install":
+                try install(source: source, applications: applications)
+                return
+            case "--upgrade":
+                break
+            default:
+                throw Failure("Run ./scripts/setup --install or ./scripts/setup --upgrade.")
+            }
             try upgrade(source: source, applications: applications) { app in
                 let open = URL(fileURLWithPath: "/usr/bin/open")
                 if ProcessInfo.processInfo.environment["PORTPILOT_VERIFY_LAUNCH"] == "1" {
@@ -140,6 +207,7 @@ func upgrade(source: URL, applications: URL, launch: (URL) throws -> Void) throw
                     try command(open, ["-n", app.path])
                 }
             }
+            print("Upgraded and verified \(applications.appendingPathComponent("PortPilot.app").path).")
         } catch {
             fputs("PortPilot: \(error)\n", stderr)
             exit(1)
