@@ -139,25 +139,27 @@ struct AtlasDiagram: View {
             }
                 .help("Export visible diagram as SVG").accessibilityLabel("Export diagram").buttonStyle(.plain)
                 .disabled(layout.visible.isEmpty)
-            Button {
-                let focus = !expanded || inspecting
-                expanded = focus
-                inspector = focus ? false : nil
-            } label: {
-                let symbol = focus ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
-                if wide { Label(focus ? "Exit focus" : "Focus", systemImage: symbol) }
-                else { Image(systemName: symbol) }
-            }.buttonStyle(.plain).help(focus ? "Exit focus mode" : "Focus on the diagram")
-                .accessibilityLabel(focus ? "Exit focus mode" : "Focus on the diagram")
-            Button(action: toggle) {
-                if wide || (width >= 615 && !network.stale && !historical) {
-                    Label(hasPorts && !inspecting ? "View ports" : "Inspector", systemImage: "sidebar.right")
-                } else { Image(systemName: "sidebar.right") }
-            }
-                .buttonStyle(.plain).keyboardShortcut("i")
-                .foregroundColor(inspecting ? .blue : .primary)
-                .help(inspecting ? "Hide inspector (⌘I)" : "Show inspector (⌘I)")
-                .accessibilityLabel(inspecting ? "Hide device inspector" : (hasPorts ? "View switch ports" : "Show device inspector"))
+            HStack(spacing: 12) {
+                Button {
+                    let focus = !expanded || inspecting
+                    expanded = focus
+                    inspector = focus ? false : nil
+                } label: {
+                    let symbol = focus ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+                    if wide { Label(focus ? "Exit focus" : "Focus", systemImage: symbol) }
+                    else { Image(systemName: symbol) }
+                }.buttonStyle(.plain).help(focus ? "Exit focus mode" : "Focus on the diagram")
+                    .accessibilityLabel(focus ? "Exit focus mode" : "Focus on the diagram")
+                Button(action: toggle) {
+                    if wide || (width >= 615 && !network.stale && !historical) {
+                        Label(hasPorts && !inspecting ? "View ports" : "Inspector", systemImage: "sidebar.right")
+                    } else { Image(systemName: "sidebar.right") }
+                }
+                    .buttonStyle(.plain).keyboardShortcut("i")
+                    .foregroundColor(inspecting ? .blue : .primary)
+                    .help(inspecting ? "Hide inspector (⌘I)" : "Show inspector (⌘I)")
+                    .accessibilityLabel(inspecting ? "Hide device inspector" : (hasPorts ? "View switch ports" : "Show device inspector"))
+            }.padding(.horizontal, 9).frame(height: 30).portPilotToolbar(.secondary)
         }.labelStyle(.titleAndIcon).lineLimit(1).padding(.horizontal, 14).frame(height: 44).background(panel)
     }
 

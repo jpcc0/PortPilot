@@ -59,7 +59,7 @@ private func testQuickFind() {
     let expected: [(String, QuickFind.Destination)] = [
         ("  Fast   PORT! ", .room(.thunderbolt)), ("dock", .room(.devices)),
         ("Where is my Pi?", .room(.directory)), ("dropout", .page(.traffic)),
-        ("what changed", .room(.changes)), ("sources", .page(.providers)),
+        ("what changed", .room(.changes)), ("sources", .page(.providers)), ("controllers", .page(.providers)),
         ("start at login", .settings), ("theme", .settings), ("appearance", .settings),
         ("glass", .settings), ("thund port", .room(.thunderbolt)), ("wi-fi", .page(.overview)),
         ("default route", .defaultRoute), ("firmware", .firmware)
@@ -340,4 +340,35 @@ private func verifyPopover(_ delegate: PilotDelegate, capture: (NSWindow, String
     present(from: delegate.settings?.contentView)
     press(row: -1, column: 0) // Open PortPilot
     precondition(!popover.isShown && delegate.window.isVisible && app.showingWindow && app.room == .thunderbolt)
+
+    // Exercise the actual hosts together. Release the explicit capture overrides
+    // and keep the sample, current reading and replay intact across changes.
+    delegate.window.appearance = nil
+    present()
+    let panel = controller.view.window!
+    panel.appearance = nil
+    let prefs = app.appearance
+    let session = app.network.sessionID, reading = app.thunderbolt.checked
+    let choice = app.selection, cadence = app.cadence, observed = app.network.observed
+    let track = app.replay.track!.interface
+    for color in [AppearanceColor.light, .dark, .system] {
+        if color == .system { prefs.restoreDefaults() }
+        else {
+            prefs.material = color == .light ? .solid : .liquidGlass
+            prefs.color = color
+        }
+        Media.settle()
+        precondition(NSApp.appearance?.name == color.name)
+        for host in [delegate.window!, delegate.settings!, panel] {
+            // NSPopover uses VibrantLight/VibrantDark instead of Aqua/DarkAqua.
+            let schemes: [NSAppearance.Name] = [.aqua, .darkAqua]
+            precondition(host.effectiveAppearance.bestMatch(from: schemes) == NSApp.effectiveAppearance.bestMatch(from: schemes))
+        }
+        precondition(app.demo && !app.monitoring && !app.ownsHistory && app.cadence == cadence)
+        precondition(app.selection == choice && app.room == .thunderbolt && app.thunderbolt.checked == reading)
+        precondition(app.replay.track?.interface == track && app.network.sessionID == session && app.network.observed == observed)
+    }
+    precondition(prefs.material == .liquidGlass && prefs.color == .system)
+    popover.close()
+    print("PASS shared window, Settings and popover appearance without sample, selection, monitor or replay changes")
 }

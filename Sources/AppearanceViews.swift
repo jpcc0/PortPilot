@@ -89,7 +89,7 @@ private struct AppearanceBackdrop: View {
             if treatment.increaseContrast {
                 shape.strokeBorder(Color.primary, lineWidth: 2)
             } else if selection {
-                shape.strokeBorder(Color.accentColor)
+                shape.strokeBorder(Color.blue)
             } else if treatment.finish != .glass {
                 shape.strokeBorder(Color(nsColor: .separatorColor))
             }
@@ -150,7 +150,7 @@ struct AppearanceSection: View {
                 Image(systemName: "chevron.left").frame(width: 32, height: 32).contentShape(Rectangle())
             }.accessibilityLabel("Previous preview").accessibilityValue(room.rawValue).help("Previous preview")
             Label { Text(room.rawValue) } icon: {
-                Image(systemName: room.symbol).foregroundColor(.accentColor)
+                Image(systemName: room.symbol).foregroundColor(.blue)
             }.font(.callout.weight(.medium)).frame(width: 124)
             Button { previewIndex = (previewIndex + 1) % rooms.count } label: {
                 Image(systemName: "chevron.right").frame(width: 32, height: 32).contentShape(Rectangle())

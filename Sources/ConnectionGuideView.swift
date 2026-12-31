@@ -93,7 +93,7 @@ extension ConnectionRoom {
             if net.canReload { Button("Reload map") { net.openReport(reload: true) } }
             else if guide.reference?.infrastructure?.provider == "Imported report" {
                 Button("Import report…") { net.openReport() }
-            } else { Button("Controller…") { app.openPage(.providers) } }
+            } else { Button("Sources…") { app.openPage(.providers) } }
         case .lldp: Button("Read local LLDP") { net.readNotice() }
         case .bonjour: Button("Services") { app.openPage(.services) }
         case .local: EmptyView()

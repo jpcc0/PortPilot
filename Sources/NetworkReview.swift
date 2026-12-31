@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum NetworkPage: String, CaseIterable {
-    case map = "Topology", overview = "Interface", traffic = "Activity", services = "Services", providers = "Controllers", changes = "Compare"
+    case map = "Topology", overview = "Interface", traffic = "Activity", services = "Services", providers = "Sources", changes = "Compare"
 }
 
 final class NetworkReview: ObservableObject {

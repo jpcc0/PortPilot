@@ -81,9 +81,8 @@ struct NavigationRail: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Explore").sectionHeading()
                         ForEach([NetworkPage.map, .traffic, .providers], id: \.self) { page in
-                            let title = page == .providers ? "Sources" : page.rawValue
                             let icon = page == .providers ? "externaldrive.connected.to.line.below" : page == .traffic ? "waveform.path.ecg" : "network"
-                            row(title, icon, app.room == .network && net.page == page) { app.openPage(page) }
+                            row(page.rawValue, icon, app.room == .network && net.page == page) { app.openPage(page) }
                         }
                         ForEach([Workspace.security, .timeline]) { room in
                             row(room.rawValue, room.symbol, app.room == room) { app.go(room) }

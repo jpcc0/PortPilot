@@ -35,7 +35,7 @@ struct QuickFind {
         .init(.room(.directory), "Inventory", ["where is my Pi", "raspberry pi", "find device", "address", "nodes", "clients"]),
         .init(.page(.map), "Network topology", ["map", "switch port", "diagram", "where is my switch"]),
         .init(.page(.traffic), "Activity and replay", ["dropout", "traffic", "rates", "bandwidth", "slow network"]),
-        .init(.page(.providers), "Sources", ["controller", "provider", "reports", "inventory source"]),
+        .init(.page(.providers), "Sources", ["controller", "controllers", "provider", "reports", "inventory source"]),
         .init(.room(.security), "Security", ["findings", "alerts", "identities", "review"]),
         .init(.room(.timeline), "Timeline", ["history", "events", "incidents", "past changes", "disconnect"]),
         .init(.room(.places), "Saved environments", ["versions", "places", "reference", "saved setup"]),
@@ -61,7 +61,7 @@ struct QuickFind {
             if alternatives.contains(terms) { return 1 }
             if terms.allSatisfy({ term in name.contains { $0.hasPrefix(term) } }) { return 2 }
             var tokens = name + alternatives.flatMap { $0 }
-            // Include network page names such as Controllers. Indexing the app name
+            // Include network page names such as Compare. Indexing the app name
             // here would also make Settings a match for "port".
             if case .page = item.destination { tokens += words(item.destination.path) }
             return terms.allSatisfy({ term in tokens.contains { $0.hasPrefix(term) } }) ? 3 : nil

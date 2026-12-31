@@ -110,7 +110,7 @@ extension ConnectionRoom {
             if !app.showingSaved && !app.demo {
                 DisclosureGroup("Switch sources") {
                     HStack {
-                        Button("Controller…") { app.openPage(.providers) }
+                        Button("Sources…") { app.openPage(.providers) }
                         Button("Import report…") { net.openReport() }
                         Button("Read local LLDP") { net.readNotice() }
                         Spacer()

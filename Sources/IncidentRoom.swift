@@ -78,14 +78,16 @@ struct IncidentRoom: View {
                 }
                 Spacer(minLength: 0)
                 if section == "Findings" {
-                    TextField("Search evidence", text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 226)
-                        .focused($searching)
-                        .background(Button("") { searching = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true))
-                    Button { showReport(items) } label: {
-                        Label("Report", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
-                    }.disabled(items.isEmpty).help("Preview redacted PDF or JSON")
+                    HStack(spacing: 8) {
+                        TextField("Search evidence", text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 226)
+                            .focused($searching)
+                            .background(Button("") { searching = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true))
+                        Button { showReport(items) } label: {
+                            Label("Report", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
+                        }.disabled(items.isEmpty).help("Preview redacted PDF or JSON")
+                    }.padding(.horizontal, 8).frame(height: 32).portPilotToolbar()
                 }
-            }.padding(.horizontal, 18).frame(height: 48).background(surface)
+            }.padding(.horizontal, 18).frame(height: 52).background(surface)
             Divider()
             if section == "Firmware" { firmwareList }
             else if section == "Identities" { identityList }

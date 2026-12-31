@@ -222,7 +222,8 @@ struct ConnectionRoom: View {
                 Divider()
                 Button("Manage versions…") { app.go(.places) }
             } label: { Text(app.environmentName).lineLimit(1) }
-            .menuStyle(.borderlessButton).frame(maxWidth: 176, alignment: .leading)
+            .menuStyle(.borderlessButton).frame(maxWidth: 156, alignment: .leading)
+            .padding(.horizontal, 10).frame(height: 30).portPilotToolbar()
             .accessibilityLabel("Environment, " + app.environmentName)
             Spacer(minLength: 0)
             if net.baseline != nil {

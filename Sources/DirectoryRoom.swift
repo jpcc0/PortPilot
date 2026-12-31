@@ -73,13 +73,15 @@ struct DirectoryRoom: View {
                     .accessibilityLabel("Search inventory")
                     .background(Button("") { searchFocus = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true))
                     .onSubmit { selected = first; listFocus = true }
-                sourcePicker
-                Toggle("History", isOn: $history).toggleStyle(.checkbox)
-                    .help("Include previous sessions and expired reports for this environment")
+                HStack(spacing: 10) {
+                    sourcePicker
+                    Toggle("History", isOn: $history).toggleStyle(.checkbox)
+                        .help("Include previous sessions and expired reports for this environment")
+                }.padding(.horizontal, 9).frame(height: 32).portPilotToolbar()
                 Button { app.openPage(.providers) } label: {
                     Label("Sources", systemImage: "externaldrive.connected.to.line.below")
                 }
-            }.padding(.horizontal, 16).padding(.vertical, 12)
+            }.padding(.horizontal, 18).frame(height: 52).background(surface)
             Divider()
             if building && loaded?.session != network.sessionID {
                 ProgressView("Organizing reports…").frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -190,7 +192,7 @@ struct DirectoryRoom: View {
                 let duplicate = labels.values.filter { $0 == name }.count > 1
                 Text(duplicate ? name + " · " + key.prefix(5) : name).tag(key)
             }
-        }.labelsHidden().frame(width: 145).accessibilityLabel("Filter by source")
+        }.labelsHidden().pickerStyle(.menu).frame(width: 145).accessibilityLabel("Filter by source")
     }
 
     @ViewBuilder private func detail(items: [DirectoryEntry], usb: [Record], ready: Bool) -> some View {

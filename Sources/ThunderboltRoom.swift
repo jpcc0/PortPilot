@@ -82,31 +82,33 @@ struct ThunderboltRoom: View {
 
     private var toolbar: some View {
         HStack(spacing: 12) {
-            Label("Thunderbolt", systemImage: "bolt.fill").font(.headline)
+            Label("Thunderbolt", systemImage: Workspace.thunderbolt.symbol).font(.headline)
             Spacer()
-            if session.step != .overview || session.busy {
-                Button("Cancel") { session.endIdentification() }.keyboardShortcut(.cancelAction)
-            }
-            if !session.busy {
-                switch session.step {
-                case .overview where session.report != nil:
-                    checkAgain
-                    Button("Find a port") { session.refresh(demo: app.demo, identify: true) }
-                        .buttonStyle(.borderedProminent)
-                        .keyboardShortcut("f")
-                        .help("Match a physical socket to a new Thunderbolt connection (⌘F)")
-                case .overview, .connect:
-                    checkAgain.buttonStyle(.borderedProminent)
-                case .confirm(let port):
-                    Button("Name this port…") { editing = port }
-                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                case .restart:
-                    Button("Retry") { session.refresh(demo: app.demo, identify: true) }
-                        .buttonStyle(.borderedProminent).keyboardShortcut("r")
-                        .help("Start Find a port again with an empty socket")
-                case .starting: EmptyView()
+            HStack(spacing: 10) {
+                if session.step != .overview || session.busy {
+                    Button("Cancel") { session.endIdentification() }.keyboardShortcut(.cancelAction)
                 }
-            }
+                if !session.busy {
+                    switch session.step {
+                    case .overview where session.report != nil:
+                        checkAgain
+                        Button("Find a port") { session.refresh(demo: app.demo, identify: true) }
+                            .buttonStyle(.borderedProminent)
+                            .keyboardShortcut("f")
+                            .help("Match a physical socket to a new Thunderbolt connection (⌘F)")
+                    case .overview, .connect:
+                        checkAgain.buttonStyle(.borderedProminent)
+                    case .confirm(let port):
+                        Button("Name this port…") { editing = port }
+                            .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    case .restart:
+                        Button("Retry") { session.refresh(demo: app.demo, identify: true) }
+                            .buttonStyle(.borderedProminent).keyboardShortcut("r")
+                            .help("Start Find a port again with an empty socket")
+                    case .starting: EmptyView()
+                    }
+                }
+            }.padding(.horizontal, 7).frame(height: 34).portPilotToolbar()
         }
         .padding(.horizontal, 18).frame(height: 52).background(surface)
     }
@@ -119,7 +121,7 @@ struct ThunderboltRoom: View {
 
     private var simulation: some View {
         HStack {
-            Label("Simulated Mac", systemImage: "play.circle").font(.headline)
+            Label("Simulated Mac", systemImage: "play.rectangle.fill").font(.headline)
             Spacer()
             Button("Show a tie") { session.sampleTie(true) }.disabled(session.step != .overview)
             Button("Reset sample") { session.sampleTie(false) }

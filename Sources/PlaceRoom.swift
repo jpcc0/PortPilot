@@ -33,8 +33,10 @@ struct PlaceRoom: View {
             HStack {
                 WorkspacePicker(app: app)
                 Spacer()
-                Text(network.selected?.id ?? "Hardware only").monospaced().foregroundColor(.secondary)
-                Button { prepare() } label: { Label("Save environment", systemImage: "plus") }.keyboardShortcut("s")
+                HStack(spacing: 10) {
+                    Text(network.selected?.id ?? "Hardware only").monospaced().foregroundColor(.secondary)
+                    Button { prepare() } label: { Label("Save environment", systemImage: "plus") }.keyboardShortcut("s")
+                }.padding(.horizontal, 8).frame(height: 32).portPilotToolbar()
             }.padding(.leading, 18).padding(.trailing, 18).frame(height: 52).background(surface)
             Divider()
             HStack(spacing: 0) {

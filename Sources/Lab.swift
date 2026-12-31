@@ -57,6 +57,8 @@ extension Pilot {
         network.simulate(.normal)
         savePlace("Office", label: "Local readings", note: "")
         officeID = activePlace?.groupID
+        // End the Office session before seeding lab services and reports.
+        activate(nil)
         network.room = .lab
         network.simulate(.normal)
         seedCluster()
