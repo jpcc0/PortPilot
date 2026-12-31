@@ -117,6 +117,12 @@ struct ReplayTrack {
         trim(at: date)
     }
 
+    func foregroundRate(since start: Date, now: Date) -> TrafficHistory.Rate? {
+        guard let last = readings.last, last.end == anchorDate, last.start >= start,
+              (0...4).contains(now.timeIntervalSince(last.end)) else { return nil }
+        return last.rate
+    }
+
     func reading(at date: Date) -> Reading? {
         guard let item = readings.first(where: { $0.end >= date }), date > item.start,
               !events.contains(where: { $0.kind == .gap && $0.date == date }) else { return nil }

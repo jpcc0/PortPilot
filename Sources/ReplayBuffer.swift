@@ -19,7 +19,7 @@ final class ReplayBuffer: ObservableObject {
     private var lastEvent: UUID?
     private var generation = 0
     private var simulated = false
-    private let sample: (String) async -> TelemetryCounters?
+    let sample: (String) async -> TelemetryCounters?
 
     init(sample: @escaping (String) async -> TelemetryCounters? = TelemetryCounters.sample) {
         self.sample = sample

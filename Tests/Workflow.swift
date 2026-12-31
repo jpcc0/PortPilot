@@ -284,6 +284,7 @@ private func verifyNavigation() throws {
     Media.settle()
     precondition(window.isVisible && app.showingWindow && app.room == .thunderbolt)
     try capture(window, "reopened")
+    verifyConnectionPolling()
     try verifyTraceShortcut(app, window: window)
     try verifyPopover(delegate, capture: capture)
     print("PASS sample windows, menu and shortcuts, modal focus, cancellation, arrows, Return, reopen and popover")
@@ -428,4 +429,35 @@ private func verifyTraceShortcut(_ app: Pilot, window: NSWindow) throws {
     precondition(opened?.reading.id == web.reading.id && opened?.focus == "worker-2" && opened?.logical == true,
                  "Expected the selected Worker 2 in the placement report, got \(opened?.focus ?? "none")")
     print("PASS trace arrows then Command-Return on the selected report")
+}
+
+private func verifyConnectionPolling() {
+    let model = Pilot() // No observers or live session.
+    let link = SampleNetwork.link(false)
+    model.network.setFixtureLinks([link])
+    final class Count { var value = 0 }
+    let reads = Count()
+    let recorder = ReplayBuffer { name in
+        await MainActor.run {
+            precondition(name == link.id)
+            reads.value += 1
+            return TelemetryCounters(index: 8, time: ProcessInfo.processInfo.systemUptime,
+                                     received: UInt64(1000 * reads.value), sent: 0)
+        }
+    }
+    recorder.start(model, link: link)
+    let view = ConnectionTraffic(source: .local(link.id, link.anchor, UUID()), replay: recorder)
+    let host = NSWindow(contentViewController: NSHostingController(rootView: view))
+    host.isReleasedWhenClosed = false
+    host.ignoresMouseEvents = true
+    host.orderFront(nil)
+    defer { host.close(); recorder.reset() }
+    let deadline = Date().addingTimeInterval(5)
+    while recorder.track!.readings.isEmpty && Date() < deadline { Media.settle() }
+    let intervals = recorder.track!.readings.count
+    precondition(intervals > 0 && reads.value == intervals + 1, "Duplicate foreground reads: \(reads.value) for \(intervals) intervals")
+    recorder.togglePause()
+    Media.settle()
+    precondition(reads.value > intervals + 1 && recorder.track!.readings.count == intervals)
+    print("PASS Connection shares one read per replay tick and samples independently during pause")
 }

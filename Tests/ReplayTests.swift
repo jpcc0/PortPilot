@@ -14,7 +14,11 @@ func testReplay() throws {
     }
     tick(0, 10)
     tick(1, 110)
+    precondition(track.foregroundRate(since: time(0), now: time(1))?.received == 800)
+    precondition(track.foregroundRate(since: time(1), now: time(1)) == nil)
+    precondition(track.foregroundRate(since: time(0), now: time(6)) == nil)
     tick(2, 3)
+    precondition(track.foregroundRate(since: time(0), now: time(2)) == nil)
     tick(3, 203)
     precondition(track.readings.map(\.received) == [100, 200])
     precondition(track.readings.map(\.rate.received) == [800, 1_600])
@@ -26,6 +30,7 @@ func testReplay() throws {
     precondition(track.reading(at: time(4)) == nil && track.reading(at: time(5))?.received == 40)
 
     track.mark(.gap, "Asleep", at: time(6))
+    precondition(track.foregroundRate(since: time(0), now: time(6)) == nil)
     tick(10, 5_000)
     tick(11, 6_000)
     precondition(track.reading(at: time(9)) == nil && track.reading(at: time(10)) == nil)

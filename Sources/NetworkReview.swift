@@ -92,6 +92,14 @@ final class NetworkReview: ObservableObject {
         browser.stop()
     }
 
+    #if TESTING
+    // Enable counter lifecycle tests without starting the network watcher.
+    func setFixtureLinks(_ links: [LinkState]) {
+        precondition(!active)
+        rows = links
+    }
+    #endif
+
     var selected: LinkState? { rows.first { $0.id == selection } }
     var scopedBaselines: [NetworkSnapshot] { baselines.filter { $0.environmentID == environmentID } }
     var baseline: NetworkSnapshot? {

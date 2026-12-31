@@ -58,7 +58,7 @@ extension ConnectionRoom {
                 Spacer(minLength: 0)
                 if !app.showingSaved {
                     if let source = ConnectionTraffic.source(app, snapshot: snapshot, foreground: foreground) {
-                        ConnectionTraffic(source: source).id(source)
+                        ConnectionTraffic(source: source, replay: app.replay).id(source)
                     }
                     Button("Activity") { app.openPage(.traffic) }.buttonStyle(.link)
                         .accessibilityLabel("Activity on " + link.id)
@@ -252,8 +252,8 @@ struct ConnectionTraffic: View {
         case local(String, String, UUID)
     }
     let source: Source
-    @State private var rate: String?
-    @State private var unavailable = false
+    @ObservedObject var replay: ReplayBuffer
+    @State private var visibleSince = Date()
 
     static func source(_ app: Pilot, snapshot: NetworkSnapshot, foreground: Bool) -> Source? {
         let net = app.network
@@ -273,20 +273,42 @@ struct ConnectionTraffic: View {
                 let history = slow ? TelemetrySample.reduced : TelemetrySample.standard
                 Text("Sample download · " + TrafficPlot.rate(history.points.last?.received))
             case .local(let id, _, _):
-                Text(rate.map { "Measured download · " + $0 } ?? (unavailable ? "Download unavailable" : "Measuring download…"))
-                    .task {
-                        rate = nil
-                        var history = TrafficHistory()
-                        while !Task.isCancelled {
-                            let sample = await TelemetryCounters.sample(id)
-                            guard !Task.isCancelled else { return }
-                            history.ingest(sample)
-                            unavailable = sample?.up != true
-                            rate = history.points.last.map { TrafficPlot.rate($0.received) }
-                            do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
-                        }
+                if let track = replay.track, track.interface == id, !replay.paused {
+                    // Replay already owns this poll. Never reuse an interval
+                    // that started before the foreground view appeared.
+                    if let rate = track.foregroundRate(since: visibleSince, now: Date()) {
+                        Text("Measured download · " + TrafficPlot.rate(rate.received))
+                    } else {
+                        Text("Measuring download…")
                     }
+                } else {
+                    ForegroundDownload(interface: id, sample: replay.sample)
+                }
             }
         }.monospacedDigit().foregroundColor(.secondary)
+    }
+}
+
+private struct ForegroundDownload: View {
+    let interface: String
+    let sample: (String) async -> TelemetryCounters?
+    @State private var rate: String?
+    @State private var unavailable = false
+
+    var body: some View {
+        Text(rate.map { "Measured download · " + $0 } ?? (unavailable ? "Download unavailable" : "Measuring download…"))
+            .task {
+                rate = nil
+                unavailable = false
+                var history = TrafficHistory()
+                while !Task.isCancelled {
+                    let counters = await sample(interface)
+                    guard !Task.isCancelled else { return }
+                    history.ingest(counters)
+                    unavailable = counters?.up != true
+                    rate = history.points.last.map { TrafficPlot.rate($0.received) }
+                    do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+                }
+            }
     }
 }

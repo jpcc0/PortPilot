@@ -25,7 +25,7 @@ Local changes trigger reads as macOS reports them. A scheduled check covers chan
 ## When a value is missing
 
 - **Devices and network settings** have independent clocks. A failed read marks that source unavailable immediately. If a successful reading is overdue by more than ten seconds beyond the chosen interval, PortPilot marks it on the next expiry check. An empty, successful scan means no matching devices were observed. A failed scan cannot prove a disconnect.
-- **Connection** samples the selected interface’s byte counters every second while the live window is active. A gap, reset or missing counter clears the displayed rate. **Activity → Enable replay** is a separate, explicit option that can continue in the background.
+- **Connection** samples the selected interface’s byte counters every second while the live window is active. A gap, reset or missing counter clears the displayed rate. **Activity → Enable replay** is a separate, explicit option that can continue in the background. When replay is recording that interface, Connection uses the same counter readings and waits for a fresh interval after you return.
 - **Switches and other sources** carry their own timestamps. A local refresh never reissues a controller request or rereads an imported file. Reports, LLDP readings and service lists older than 15 minutes are excluded from current comparisons. Read the authorized source again or load an updated report. Local freshness cannot prove that a remote problem was fixed.
 - **Check again** in a review compares new local evidence with the chosen approved version. A missing or incomparable observation leaves the result unverified. Automatic checks never approve changes.
 
