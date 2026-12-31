@@ -14,11 +14,11 @@
   --line: #dbdfe5;
   --link: #1159d7;
   --blue: #085ce5;
-  --bar: 76px;
+  --bar: 66px;
   --gap: clamp(3.5rem, 6.6vw, 6.75rem);
   scroll-padding-top: calc(var(--bar) + 12px);
 }
-:root[data-theme=dark], :root.system-dark {
+:root[data-theme=dark] {
   color-scheme: dark;
   --paper: #111316;
   --hero: #15171c;
@@ -27,6 +27,18 @@
   --muted: #bac2ce;
   --line: #363b44;
   --link: #86b9ff;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) {
+    color-scheme: dark;
+    --paper: #111316;
+    --hero: #15171c;
+    --tint: #191c21;
+    --ink: #f4f6fb;
+    --muted: #bac2ce;
+    --line: #363b44;
+    --link: #86b9ff;
+  }
 }
 * { box-sizing: border-box }
 body { margin: 0; font: 1rem/1.58 Geist, -apple-system, BlinkMacSystemFont, sans-serif; background: var(--paper); color: var(--ink); -webkit-font-smoothing: antialiased }
@@ -55,61 +67,49 @@ li::marker { color: var(--link); font-weight: 600 }
 .wrap { width: min(87.5%, 1232px); margin-inline: auto }
 .section { padding-block: var(--gap) }
 .wash { background: var(--tint) }
-nav a, .brand, .github, .actions a, .watch, .more, figcaption a, footer a, .kicker { display: inline-flex; gap: .5em; align-items: center; text-decoration: none; font-weight: 540 }
+nav a, .brand, .help-link, .github, .actions a, .watch, .more, figcaption a, footer a, .kicker { display: inline-flex; gap: .5em; align-items: center; text-decoration: none; font-weight: 540 }
 .mast { z-index: 5; position: sticky; top: 0; background: var(--paper); border-bottom: 1px solid var(--line) }
 .mast-row { display: flex; align-items: center; justify-content: space-between; min-height: var(--bar); gap: 1.4em }
 .brand { color: var(--ink); font-size: 1.38rem; letter-spacing: -.048em; font-weight: 660; gap: .34em; margin-left: -4px }
 .brand img { width: 42px }
-.mast nav { display: flex; align-items: center; gap: clamp(1.4rem, 2.6vw, 2.9rem) }
-.mast nav a, .github { color: var(--ink); font-size: .9375rem; letter-spacing: -.015em; padding-block: .55rem; white-space: nowrap }
+.mast nav { margin-inline: auto; display: flex; align-items: center; gap: clamp(1.4rem, 2.6vw, 2.9rem) }
+.mast nav a, .help-link, .github { color: var(--ink); font-size: .9375rem; letter-spacing: -.015em; padding-block: .55rem; white-space: nowrap }
 .mast a:not(.brand):hover, .mast a[aria-current], .ref-side nav a:hover, footer a:hover { color: var(--link) }
+.help-link { color: var(--link); gap: .35em }
+.help-link:hover { text-decoration: underline }
 .github { border: 1px solid var(--line); padding: .48rem 1rem; border-radius: 2rem }
 .github svg { width: 1.3em; height: 1.3em }
 .menu { padding: .55rem; margin-right: -.55rem }
 .menu svg { width: 23px; height: 23px; display: block }
 
-/* The cable continues out of the frame. The tag stays attached to it at every width. */
-#overview { position: relative; background: var(--hero); overflow: hidden; border-bottom: 1px solid var(--line); isolation: isolate }
-.hero { position: relative; display: flex; align-items: center; min-height: clamp(570px, 46.6vw, 726px) }
-.intro { position: relative; z-index: 1; width: 49%; padding-block: clamp(4rem, 5.9vw, 6.8rem) }
-h1 { font-size: clamp(3.1rem, 6.65vw, 6rem); letter-spacing: -.069em; line-height: .995; font-weight: 610; margin-left: -.05em }
-h1 span { color: var(--blue) }
-.intro p { margin: 1.45rem 0 0; max-width: 23em; font-size: clamp(1.0625rem, 1.43vw, 1.3rem); line-height: 1.48; letter-spacing: -.018em }
-.actions { display: flex; align-items: center; flex-wrap: wrap; gap: .9rem 1.6rem; margin-top: 2rem }
-.actions a { font-size: 1rem; letter-spacing: -.015em; min-height: 50px; justify-content: center; font-weight: 560 }
-.primary { border-radius: 999px; padding: .78em 1.4em; color: white; background: var(--blue); box-shadow: inset 0 1px #ffffff26, 0 2px 4px #0b3ba116 }
+/* One window shows the reading behind the sample. */
+#overview { background: var(--hero); border-bottom: 1px solid var(--line) }
+.hero { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; gap: 4%; padding-block: clamp(3.75rem, 6vw, 6.25rem) }
+h1 { font-size: clamp(3.6rem, 5.9vw, 5.4rem); letter-spacing: -.064em; line-height: 1.01; font-weight: 610; margin-left: -.05em }
+h1 span { color: var(--link) }
+.intro p { margin: 1.35rem 0 0; max-width: 22em; font-size: clamp(1.0625rem, 1.43vw, 1.25rem); line-height: 1.52; letter-spacing: -.015em }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1.25rem; margin-top: 1.85rem }
+.actions a { letter-spacing: -.015em; min-height: 46px; justify-content: center; font-weight: 560 }
+.primary { border-radius: 999px; padding: .68em 1.25em; color: white; background: var(--blue); box-shadow: inset 0 1px #ffffff26, 0 2px 4px #0b3ba116 }
 .primary:hover { background: #024dc8 }
+.secondary:hover { text-decoration: underline }
 .watch svg { height: .78em; width: .78em }
-.actions .watch { color: var(--ink) }
-.actions .watch:hover { color: var(--link) }
-.actions .watch svg { width: 1.25em; height: 1.25em; padding: 4px 3px 4px 4px; border: 1.6px solid currentColor; border-radius: 50% }
-.spec { display: flex; gap: .55em; align-items: center; font-size: .875rem; color: var(--muted); margin-top: 1.1rem }
-.product { position: absolute; bottom: 0; left: 36%; height: 100%; width: max(80%, 50vw + 14%) }
-.switch { width: 100%; height: 100%; mask-image: linear-gradient(to right, transparent, black 18%) }
-:is([data-theme=dark],.system-dark) .label { color: #fff; background: #212630ed; border-color: #ffffff36; box-shadow: 0 12px 32px #0003 }
-:is([data-theme=dark],.system-dark) .port-icon { background: #263f64; color: #89c4ff }
-:is([data-theme=dark],.system-dark) .value { color: #dae0e9 }
-:is([data-theme=dark],.system-dark) .label>svg { color: #70afff }
-.probe { position: absolute; left: 50%; top: 59%; width: 28.7%; height: 5%; color: #161a21; text-decoration: none }
-.target { width: 14px; height: 14px; position: absolute; right: 0; top: 0; transform: translate(50%,-50%); border-radius: 50%; background: white; box-shadow: 0 0 0 7px #ffffff45, 0 0 0 1px #266cdc, 0 1px 6px #14266d60 }
-.probe:before { content: ""; position: absolute; right: 2%; top: 0; width: 64%; height: 1px; background: #6695e5 }
-.label { position: absolute; right: 40%; top: 0; transform: translateY(-50%); padding: .78rem 1rem; background: #ffffffeb; backdrop-filter: blur(14px); display: flex; align-items: center; gap: .72em; border: 1px solid #fff; border-radius: 15px; font-size: .9375rem; font-weight: 600; line-height: 1.35; box-shadow: 0 8px 30px #0e254417, 0 2px 4px #0e254409; white-space: nowrap }
-.port-icon { display: grid; place-items: center; width: 2.5em; height: 2.5em; border-radius: 10px; background: #e8f1ff; color: var(--blue) }
-.port-icon svg { width: 1.48em; height: 1.48em }
-.value { display: block; font-size: .875rem; color: #505866; font-weight: 440; font-variant-numeric: tabular-nums }
-.label>svg { width: 1.65em; height: 1.65em; margin-left: .75em; color: var(--blue) }
+.spec { display: flex; flex-wrap: wrap; gap: .45em; align-items: center; font-size: .87rem; color: var(--muted); margin-top: .9rem }
+.product .shot { box-shadow: 0 0 0 1px #5b779531, 0 3px 6px #15284712, 0 16px 46px #15284724 }
+.unit { white-space: nowrap }
+.product figcaption { margin-top: 1.25rem; justify-content: center; text-align: center; text-wrap: balance }
 
 /* Guided walkthrough with real app captures */
-#lab, #thunderbolt, #install, .feature, .ref-layout { display: grid; grid-template-columns: minmax(0, .86fr) minmax(0, 1.6fr); column-gap: 6%; align-items: center }
+#lab, #thunderbolt, #install.wrap, .feature, .ref-layout { display: grid; grid-template-columns: minmax(0, .86fr) minmax(0, 1.6fr); column-gap: 6%; align-items: center }
 .kicker { color: var(--link); font-size: .9375rem; margin: 0 0 1.15rem; font-weight: 590; gap: .55em }
 .kicker svg { height: 1.3em; width: 1.3em }
 .lab-copy>p { font-size: 1.1rem; line-height: 1.55 }
 .steps { margin-top: 1.7rem }
-.steps button { text-align: left; cursor: default; position: relative; display: block; width: 100%; padding: .68em 0 .68em 1.15em; border-left: 2px solid var(--line) }
+.steps button { opacity: 1; text-align: left; cursor: default; position: relative; display: block; width: 100%; padding: .68em 0 .68em 1.15em; border-left: 2px solid var(--line) }
 .enhanced .steps button { cursor: pointer }
 .steps button strong { font-size: 1.07rem; letter-spacing: -.02em; font-weight: 570 }
-.steps button span { display: block; color: var(--muted); margin-top: .25rem }
-.enhanced .steps [aria-pressed=false] span { display: none }
+.steps button>span { display: block; color: var(--muted); margin-top: .25rem }
+.enhanced .steps [aria-pressed=false]>span { display: none }
 .steps [aria-pressed=true] { border-color: var(--blue) }
 .steps [aria-pressed=true] strong, .steps button:hover strong { color: var(--link) }
 .desktop { background: #143497 url(coast.svg) 87% 50%/cover no-repeat; padding: 6%; border-radius: 22px; overflow: hidden }
@@ -117,6 +117,10 @@ h1 span { color: var(--blue) }
 .shot img { width: 100% }
 .scene .shot { box-shadow: 0 10px 30px #07153252, 0 1px 4px #081c4030 }
 .scene+.scene { margin-top: 20px }
+/* Avoid fetching later scenes during layout before the deferred script runs. */
+@media (scripting: enabled) {
+  html:not(.enhanced) .scene+.scene { display: none }
+}
 .enhanced .scene { margin-top: 0 }
 .expand { position: absolute; bottom: 2.5%; right: 2%; border-radius: 50%; box-shadow: 0 2px 8px #182f5833; background: #121d33dc; color: white; width: 40px; height: 40px; display: grid; place-items: center; opacity: 0 }
 .shot:is(:focus-visible,:hover) .expand { opacity: 1 }
@@ -156,7 +160,7 @@ details>p:last-child, details>ol:last-child { margin-bottom: 1.4rem }
   box-shadow: inset 0 1px 0 1px #ffffff82, 0 1px 0 1px #353f5425, 0 9px 12px -7px #19203560;
   border-radius: 14px;
 }
-.bolt-ports button { display: flex; flex-direction: column; align-items: center; color: var(--muted); border-radius: 14px; font-size: .9rem; letter-spacing: -.01em }
+.bolt-ports button { overflow-wrap: anywhere; display: flex; flex-direction: column; align-items: center; color: var(--muted); border-radius: 14px; font-size: .9rem; letter-spacing: -.01em }
 .bolt-ports button:disabled { opacity: 1; cursor: default }
 .bolt-ports button strong { font-variant-numeric: tabular-nums; letter-spacing: -.035em; font-size: clamp(1rem,1.5vw,1.3rem) }
 .bolt-ports [aria-pressed=true] strong, .bolt-ports [aria-pressed=true] .bolt-place, .bolt-ports [aria-pressed=true] .bolt-bus { color: var(--link) }
@@ -173,20 +177,24 @@ details>p:last-child, details>ol:last-child { margin-bottom: 1.4rem }
 .bolt-result strong { display: block; margin-bottom: .18rem }
 
 /* Install and reference */
-#install { grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr); gap: 8% }
+#install.wrap { grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr); gap: 8% }
 .installer h3, .topics h2, .keys-panel>summary { font-size: clamp(1.45rem, 2.2vw, 1.8rem); letter-spacing: -.04em; line-height: 1.2; font-weight: 590 }
 .terminal { color-scheme: dark; background: #14171d; color: #f9fafe; border-radius: 15px; margin: 1.5rem 0 1.2rem; overflow: hidden }
 .terminal div { display: flex; align-items: center; justify-content: space-between; color: #c1c8d5; border-bottom: 1px solid #ffffff26; padding: .5rem 1.3rem; font-size: .9375rem }
 .copy { font-weight: 530; font-size: .875rem; padding: .4rem 0; color: #a9cbff }
 .copy:hover { text-decoration: underline }
 pre { margin: 0; padding: 1.25rem 1.3rem 1.5rem; font-size: .9375rem; line-height: 1.9; white-space: pre-wrap }
+pre:focus-visible { outline-offset: -4px }
 code, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere }
-p code { color: var(--ink); background: color-mix(in srgb,var(--muted) 8%,transparent); padding: .14em .34em; border-radius: 5px; font-size: .905em }
+p code, li code { display: inline-block; max-width: 100%; line-height: 1.45; color: var(--ink); background: color-mix(in srgb,var(--muted) 8%,transparent); padding: .14em .34em; border-radius: 5px; font-size: .905em }
 .option label { display: inline-flex; gap: .5rem; align-items: center; font-weight: 540; cursor: pointer }
 .option input { accent-color: var(--blue); width: 1.1em; height: 1.1em; margin: 0 }
 #install-note { display: block; font-size: .9rem; color: var(--muted); margin-left: 1.78rem }
 .ref-layout { align-items: start }
 .ref-side { position: sticky; top: calc(var(--bar) + 2rem) }
+.probe { display: block; position: relative; max-width: 24rem; margin-top: 2.5rem; overflow: hidden; border: 1px solid var(--line); border-radius: 16px }
+.probe span { display: inline-flex; align-items: center; gap: .45em; padding: .5em .8em; font-weight: 550; position: absolute; bottom: 7%; left: 5%; background: var(--paper); font-size: .9rem; border-radius: 9px; box-shadow: 0 2px 10px #1528471c }
+.probe:hover span { text-decoration: underline }
 .ref-side nav { display: grid; justify-items: start; margin-top: 1.8rem; gap: 4px }
 .ref-side nav a { color: var(--muted); padding-block: .5rem }
 .ref-side nav a[aria-current] { color: var(--link) }
@@ -224,75 +232,62 @@ dialog::backdrop { background: #030b1cdb; backdrop-filter: blur(8px) }
 .viewer-bar :is(a,button):hover { background: #ffffff38 }
 .preview img { width: min(95vw, 1550px, (94dvh - 80px) * 1.55); border-radius: 10px; background: #eee }
 
-@media (min-width: 1740px) {
-  .product { width: calc(50vw + 14%); height: min(100%, 61vw); left: 36% }
-  .hero { min-height: min(44vw, 975px) }
-}
 @media (max-width: 1080px) {
   .wrap { width: 90% }
-  .intro p { max-width: 21em }
-  .product { left: 38%; width: 78% }
-  .probe { left: 44%; width: 34.7%; top: 62% }
-  .label>svg { display: none }
-  .hero { min-height: 535px }
+  .actions a { font-size: .925rem }
+  .actions .primary { padding-inline: 1em }
   #lab, #thunderbolt, .feature { grid-template-columns: minmax(0, 1fr) minmax(0, 1.38fr); column-gap: 5% }
-  #install { gap: 5% }
+  #install.wrap { gap: 5% }
   .actions { gap: 1rem }
   .ref-layout { grid-template-columns: minmax(0,.55fr) minmax(0,1.3fr) }
 }
 @media (max-width: 990px) {
   .mast nav { gap: 1rem }
-  .mast nav a, .github { font-size: .875rem }
+  .mast nav a, .help-link, .github { font-size: .875rem }
   .mast-row { gap: 1rem }
 }
 @media (max-width: 900px) {
-  .label { font-size: .875rem; padding: .62rem .78rem }
-  .label .value { font-size: .8125rem }
-  .intro p { font-size: 1.05rem }
-  .actions a { font-size: .9375rem; min-height: 46px }
-  .product { width: 78%; left: 38% }
-  .probe { left: 36%; width: 42%; top: 63% }
-  #lab, #thunderbolt, .feature, #install, .ref-layout { grid-template-columns: minmax(0,1fr); row-gap: 2rem }
+  .hero { grid-template-columns: 1fr; gap: 2.25rem; padding-block: 3rem }
+  .intro { text-align: center }
+  .intro p { max-width: 31em; margin: 1rem auto 0 }
+  .intro br { display: none }
+  .actions, .spec { justify-content: center }
+  .actions { margin-top: 1.3rem }
+  .ref-side { display: grid; grid-template-columns: 1fr 40%; column-gap: 1rem; align-items: center }
+  .probe { grid-area: 1 / 2 / 3 / 3; margin: 0 }
+  #lab, #thunderbolt, .feature, #install.wrap, .ref-layout { grid-template-columns: minmax(0,1fr); row-gap: 2rem }
   .feature-nav { gap: .35rem 1.3rem }
   .lab-instructions { margin-top: 0 }
   .ref-side { position: static }
   .ref-side nav { display: flex; flex-wrap: wrap; gap: .15rem 1.3rem; margin-top: 1rem }
-  .intro { width: 47% }
-  .hero { min-height: 495px }
 }
 @media (max-width: 840px) {
   :root { --bar: 64px }
   .mast-row { flex-wrap: wrap; gap: .5rem 1.25rem; padding-block: .5rem }
   .brand { font-size: 1.21rem }
   .brand img { width: 38px }
-  .github { margin-left: auto; padding: .4rem .8rem }
+  .help-link { margin-left: auto }
+  .github { padding: .4rem .8rem }
   #links { width: 100%; order: 2; flex-wrap: wrap; gap: .1rem 1rem }
+  :root:not(.enhanced) .mast { position: static }
   .enhanced #links { display: none }
   .enhanced .open #links { display: grid; padding: .35rem 5% 1rem; position: absolute; inset: 100% 0 auto; background: var(--paper); border-bottom: 1px solid var(--line); box-shadow: 0 18px 26px #11274c12; max-height: calc(100dvh - var(--bar)); overflow: auto }
   #links a { padding-block: .75rem; font-size: 1rem }
 }
 @media (max-width: 780px) {
-  .intro { width: 51% }
-  .actions { gap: .9rem }
-  .actions .primary { padding-inline: 1.1em }
-  .product { left: 41%; width: 75% }
-  .label { right: 28% }
   .feature-nav a, .ref-side nav a { font-size: .94rem }
 }
 @media (max-width: 680px) {
   .wrap { width: 89% }
-  p .command { display: inline-block }
-  .hero { display: block; min-height: 0 }
-  .intro { padding-block: 2.7rem 1rem; width: 100% }
-  h1 { font-size: clamp(2.9rem, 11.9vw, 4.6rem); letter-spacing: -.063em }
-  .intro p { max-width: 26em; margin-top: 1.1rem; font-size: 1.02rem }
-  .spec { margin-top: .78rem; font-size: .8125rem }
-  .actions { margin-top: 1.35rem; gap: .6rem 1.15rem }
-  .product { position: relative; width: 119%; height: auto; left: -8%; margin-top: .5rem; aspect-ratio: 1.67; overflow: hidden }
-  .switch { position: absolute; height: auto; top: 0; mask-image: linear-gradient(transparent,black 13%) }
-  .probe { left: 40%; top: 67%; width: 38.7% }
-  .label { right: 48%; font-size: .85rem; gap: .55em; border-radius: 12px; padding: .53rem .65rem }
-  .target { width: 10px; height: 10px }
+  .github { display: none }
+  .hero { padding-block: 2.3rem; gap: 1.8rem }
+  h1 { font-size: clamp(2.25rem, 10.5vw, 3.6rem) }
+  .intro p { margin-top: .9rem; font-size: 1.02rem }
+  .spec { margin-top: .7rem; font-size: .8125rem }
+  .actions { margin-top: 1.25rem; gap: .4rem .9rem }
+  .product figcaption { font-size: .85rem; margin-top: .9rem }
+  .ref-side { display: block }
+  .probe { margin: 1.25rem 0 0 }
   #thunderbolt { row-gap: 1.5rem; padding-block: 2.5rem }
   .bolt-head strong { font-size: .95rem }
   .bolt-example { border-radius: 16px; padding: .95rem }
@@ -317,6 +312,7 @@ dialog::backdrop { background: #030b1cdb; backdrop-filter: blur(8px) }
   dd, dd:not(:first-of-type) { padding-block: 0 1rem; border: 0 }
   .terminal div { padding: .5rem .85rem }
   pre { padding: .9rem; font-size: .875rem }
+  pre code { word-break: break-all; text-wrap: balance }
   table { font-size: .875rem }
   td, th { padding: .7rem .18rem }
   footer { gap: 1rem 1.4rem; padding-block: 1.5rem }
@@ -324,7 +320,7 @@ dialog::backdrop { background: #030b1cdb; backdrop-filter: blur(8px) }
   .theme { flex-wrap: wrap }
 }
 @media (max-width: 370px) {
-  .actions { gap: .78rem }
+  .actions { gap: .6rem }
   .actions a { font-size: .875rem }
   .spec { gap: .4em }
   .actions .primary { padding-inline: .86em }
@@ -333,11 +329,14 @@ dialog::backdrop { background: #030b1cdb; backdrop-filter: blur(8px) }
 }
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth }
-  .primary, .label, .expand, .feature-nav a, .mast a { transition: color .2s, opacity .2s, background-color .2s, transform .21s cubic-bezier(.2,.76,.24,1) }
-  .probe:hover .label { transform: translateY(calc(-50% - 3px)) }
+  .primary, .expand, .feature-nav a, .mast a { transition: color .2s, opacity .2s, background-color .2s, transform .21s cubic-bezier(.2,.76,.24,1) }
   .primary:hover { transform: translateY(-2px) }
   .enhanced .scene:not([hidden]), .enhanced .feature:not([hidden]) { animation: present .27s ease-out }
   @keyframes present { from { opacity: .55; transform: translateY(5px) } }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Every recording has a still example or a written walkthrough alongside. */
+  .watch { display: none }
 }
 @media (forced-colors: active) {
   [aria-current], [aria-pressed=true], .actions a { outline: 2px solid currentColor }
