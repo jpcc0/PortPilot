@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#ffffff">
+  <title>PortPilot Help for Mac</title>
+  <meta name="description" content="Install PortPilot on your Mac, compare Thunderbolt ports, follow a slow Ethernet link, retry a missed check and manage local history.">
+  <link rel="canonical" href="https://jpcc0.github.io/PortPilot/help/">
+  <link rel="icon" href="../site/icon.webp">
+  <link rel="preload" href="../site/geist.woff" as="font" type="font/woff" crossorigin>
+  <link rel="stylesheet" href="../site/guide.css?v=4">
+  <link rel="stylesheet" href="help.css">
+  <script src="../site/common.js?v=4" defer></script>
+  <script src="help.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip" href="#articles">Skip to articles</a>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="magnifier" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M21 14a9.3 9.3 0 0 1-11-11A9.3 9.3 0 1 0 21 14Z"/></symbol>
+    <symbol id="auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 1 0 0-18" fill="currentColor"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m8 0h4v-4"/></symbol>
+  </svg>
+  <header class="mast">
+    <div class="wrap mast-row">
+      <a class="brand" href="../"><img src="../site/icon.webp" alt="" width="96" height="96">PortPilot</a>
+      <h1><a href="#top">Help</a></h1>
+      <nav aria-label="PortPilot">
+        <a href="../#lab">Sample lab</a>
+        <a href="../#shortcuts">Keyboard shortcuts</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap help-layout">
+    <aside aria-label="Find a task" id="topics">
+      <div class="tools" hidden>
+        <label class="lookup">
+          <svg aria-hidden="true"><use href="#magnifier"/></svg>
+          <input type="search" aria-label="Search help" placeholder="Search help" autocomplete="off" spellcheck="false" aria-controls="results">
+        </label>
+        <button type="button" aria-expanded="false" aria-controls="tasks" hidden>Topics</button>
+      </div>
+      <div class="task-list">
+        <p role="status"></p>
+        <nav aria-label="Search results" id="results" hidden></nav>
+        <nav class="task-links" id="tasks" aria-label="Help topics">
+          <div>
+            <h2>Get started</h2>
+            <a href="#install">Install from source</a>
+            <a href="#first-run">Save your first setup</a>
+            <a href="#appearance">Change appearance</a>
+          </div>
+          <div>
+            <h2>Check a connection</h2>
+            <a href="#ports">Choose a Thunderbolt port</a>
+            <a href="#changes">Compare link speeds</a>
+            <a href="#trace">Trace a service to a port</a>
+            <a href="#troubleshooting">Troubleshoot a reading</a>
+          </div>
+          <div>
+            <h2>Manage PortPilot</h2>
+            <a href="#updates">Update the app</a>
+            <a href="#privacy">Manage privacy and data</a>
+            <a href="#remove">Remove PortPilot</a>
+          </div>
+        </nav>
+      </div>
+    </aside>
+
+    <main id="articles" tabindex="-1">
+      <article id="install" tabindex="-1" data-terms="install setup download terminal git command line tools requirements">
+        <h2>Install from source</h2>
+        <p>PortPilot 1.5.0 runs on <strong>Apple silicon with macOS 13 or later</strong>. Open Terminal. If you need Apple’s Command Line Tools, run <code class="command">xcode-select --install</code> and wait for the installer to finish.</p>
+        <p>For a new installation, run these three lines in Terminal.</p>
+        <div class="terminal">
+          <div>Terminal <button class="copy" hidden>Copy commands</button></div>
+          <pre role="region" aria-label="Installation commands" tabindex="0"><code>git clone https://github.com/jpcc0/PortPilot.git
+cd PortPilot
+./scripts/setup --install</code></pre>
+        </div>
+        <p>Setup builds and verifies the app locally, installs it at <code>~/Applications/PortPilot.app</code> and opens <strong>Connection</strong>. Login startup is off by default. Next time, search for PortPilot in Spotlight.</p>
+        <p><strong>Already have the folder?</strong> Skip the clone. From your checkout, run <code>./scripts/setup --install</code> once. If the app already exists, follow the <a href="#updates">upgrade steps</a>. If it <a href="#wont-open">won’t open</a>, check the Terminal message first.</p>
+        <a class="more" href="#first-run">Save your first setup →</a>
+      </article>
+
+      <article id="first-run" tabindex="-1" data-terms="first launch start connection setup save baseline spotlight menu bar default route">
+        <h2>Save your first setup</h2>
+        <ol>
+          <li>In <strong>Connection</strong>, check the interface and local address. <strong>Using</strong> marks the primary interface. <strong>Inspecting</strong> means you selected another one.</li>
+          <li>While the setup works, choose <strong>Save this setup</strong> (⌘S), name the environment and choose <strong>Save</strong>. You can now compare the dated <strong>Saved</strong> reference with <strong>Current</strong>.</li>
+        </ol>
+        <p><strong>No reading yet?</strong> Wait for the first local check. If you see <strong>Check missed</strong>, <a href="#troubleshooting">retry the check</a> before saving.</p>
+        <p>To practice without changing live history, choose <strong>Workspace → Try sample lab</strong>. The lab uses simulated readings in memory and skips controller and Keychain access. Choose <strong>Use this Mac</strong> to resume live monitoring.</p>
+        <section id="login" tabindex="-1" data-terms="login startup sign in start automatically login items">
+          <h3>Open PortPilot at login</h3>
+          <p>In the installed app, choose <strong>PortPilot → Settings… → Open PortPilot at login</strong>. Look for the port icon in the menu bar after you sign in. Closing the window leaves monitoring on.</p>
+          <p>If you see <strong>Approval required</strong>, use <strong>Login Items…</strong> to approve the request in System Settings. If the switch is unavailable, leave the lab and open the installed copy. Sample settings are read-only.</p>
+        </section>
+        <a class="more" href="#changes">Compare a saved setup with today’s readings →</a>
+      </article>
+
+      <article id="appearance" tabindex="-1" data-terms="appearance settings liquid glass solid color dark light theme accessibility transparency contrast motion defaults">
+        <h2>Change appearance</h2>
+        <p>Open <strong>Settings → Appearance</strong>. Under <strong>Material</strong>, choose Liquid Glass for translucent surfaces or Solid for opaque ones. Under <strong>Color</strong>, choose System to follow your Mac, or select Light or Dark. To restore the default look, choose Liquid Glass and System.</p>
+        <p><strong>Still seeing a solid background?</strong> Reduce Transparency or Increase Contrast can favor solid surfaces. Reduce Motion limits animation. An older macOS or a build made with an older SDK can use a solid fallback. If Appearance is missing, check your version. The 1.5.0 source build predates these controls.</p>
+        <a class="more" href="#updates">Check your source build →</a>
+      </article>
+
+      <article id="ports" tabindex="-1" data-terms="ssd drive thunderbolt usb4 fastest port match socket labels cable up to">
+        <h2>Choose a Thunderbolt port for an SSD</h2>
+        <p>Open <strong>Workspace → Thunderbolt</strong> (⌥⌘9). Look for <strong>Highest reported idle limit</strong>. In the <a href="../#thunderbolt">simulated comparison</a>, the center port reports up to 40 Gb/s. A display connected at 20 Gb/s only tells you its current link speed. Actual file transfers also depend on the drive, cable and workload.</p>
+        <ol>
+          <li>Check that the socket is empty. A USB accessory can occupy an idle Thunderbolt port. Eject mounted drives before unplugging them.</li>
+          <li>Choose <strong>Find a port</strong> and wait for the first reading. Connect one Thunderbolt device directly to the Mac, then choose <strong>Check again</strong>.</li>
+          <li>When exactly one new connection matches, choose <strong>Name this port…</strong>, enter a distinct label and choose <strong>Save</strong>. The label stays on this Mac.</li>
+        </ol>
+        <p><strong>No match?</strong> Try a Thunderbolt device and cable. A USB-only device won’t work. For missing limits, check <strong>System Information → Thunderbolt/USB4</strong>. An unranked port might be just as fast. The comparison covers the Mac’s own ports and refreshes on demand.</p>
+        <a class="more" href="../#devices">Inspect the devices on your dock →</a>
+      </article>
+
+      <article id="changes" tabindex="-1" data-terms="100 Mbps 100 Mb/s gigabit 1 Gbps 5 Gbps ethernet slow speed adapter usb link dropped saved current recovery">
+        <h2>Compare link speeds</h2>
+        <p>In <strong>Connection</strong>, select the environment you saved. Switch between <strong>Saved</strong> and <strong>Current</strong>, then choose <strong>Review changes</strong> when a difference appears. In the <a href="../#lab">sample lab</a>, the adapter’s USB connection to the Mac stays at 5 Gb/s while its Ethernet link to the switch slows down.</p>
+        <figure>
+          <a class="shot" href="../media/before-after.png" data-title="Review changes · Simulated Home Lab">
+            <img src="../media/before-after.png" width="2280" height="1470" loading="lazy" alt="Sample review showing Ethernet media at 100 Mb/s on the current side and a move to Lab switch port 14.">
+            <span class="pin rate" aria-hidden="true">1</span><span class="pin moved" aria-hidden="true">2</span>
+          </a>
+          <figcaption>
+            <strong>Simulated Home Lab · Saved → Current</strong>
+            <ol>
+              <li>macOS reports an Ethernet drop from <span class="unit">1 Gb/s</span> to <span class="unit">100 Mb/s.</span></li>
+              <li>The Lab controller reports a move from <span class="unit">port 07</span> to 14.</li>
+            </ol>
+          </figcaption>
+        </figure>
+        <p>These readings can’t identify the cause. Change one thing, such as the Ethernet cable, then choose <strong>Check again</strong>. In the lab, choose <strong>Simulate fix → Check again</strong>. Look for <strong>Recovered</strong>, 1 Gb/s and port 07.</p>
+        <p><strong>Unverified?</strong> Check the environment and <strong>Saved versions</strong>. A fresh local rate alone can’t verify a switch port. <a href="#sources">Read the same source again</a> for current port evidence.</p>
+        <a class="more" href="../#replay">Check measured traffic in Activity →</a>
+      </article>
+
+      <article id="trace" tabindex="-1" data-terms="web service worker 2 pi 2 port 02 inventory trace topology k3s kubernetes pod lab">
+        <h2>Trace a service to a port</h2>
+        <p>Choose <strong>Workspace → Try sample lab</strong> and select <strong>Home Lab</strong>. In <strong>Inventory</strong>, search for <strong>Web service</strong> and select the pod.</p>
+        <figure>
+          <a class="shot" href="../media/inventory.png" data-title="Inventory · Simulated Web service">
+            <img src="../media/inventory.png" width="2280" height="1470" loading="lazy" alt="Sample Web service record in Inventory with the K3s source, observation time and Worker 2 under Reported relationships.">
+            <span class="pin source" aria-hidden="true">1</span><span class="pin worker" aria-hidden="true">2</span>
+          </a>
+          <figcaption>
+            <strong>Simulated Inventory · Web service</strong>
+            <ol>
+              <li>Check the source and time of the K3s report.</li>
+              <li>Select <strong>Worker 2</strong> under <strong>Reported relationships</strong> to follow the pod’s placement.</li>
+            </ol>
+          </figcaption>
+        </figure>
+        <p>On Worker 2, follow <strong>Pi 2</strong> under <strong>Linked by you</strong>. The lab includes a user-confirmed association. A node name alone can’t identify the computer. Choose <strong>Locate port 02</strong> on Pi 2. Connection highlights the port reported independently by the Lab switch.</p>
+        <p><strong>Can’t locate the port?</strong> Return to Home Lab and check for a <strong>Current report</strong>. <strong>History</strong> can show an older observation, which tells you where the device was seen at that time.</p>
+        <a class="more" href="#no-port">Find out why a switch port is unknown →</a>
+      </article>
+
+      <article id="troubleshooting" tabindex="-1" data-terms="check missed retry stale refresh unavailable last known unverified automatic interval">
+        <h2>Troubleshoot a reading</h2>
+        <nav class="jump" aria-label="Troubleshooting">
+          <a href="#no-port">No switch port</a>
+          <a href="#sources">Optional reads</a>
+          <a href="#wont-open">App won’t open</a>
+        </nav>
+        <p>Click <strong>Check missed</strong> or <strong>Auto · 30s</strong> in the sidebar. Hardware and local network checks have separate timestamps. A stale value is the last successful observation. A failed check can’t prove a disconnect or recovery.</p>
+        <p>Choose <strong>Refresh now</strong> or <strong>Retry now</strong> in Connection. Look for a new time for the affected source. PortPilot also retries automatically. If checks keep failing, inspect any permission or hardware message before relying on the reading.</p>
+        <p>To practice, choose <strong>Try sample lab → Simulate → Miss a network check</strong>. The timestamp stays the same. <strong>Retry sample check</strong> reveals port 14 at 100 Mb/s.</p>
+        <section id="no-port" tabindex="-1" data-terms="no port missing port unknown switch port unmanaged switch socket ethernet client lldp">
+          <h3>Why is my switch port unknown?</h3>
+          <p>Check the interface and report time. Your Mac can see its local Ethernet link. An unmanaged switch typically supplies no port map. A client list, shared link or conflicting assignments can leave the socket unknown.</p>
+          <p>Try <strong>Office</strong> in the lab. The adapter still appears, but there’s no switch report. On your Mac, request a current report if you have one. A manual label records your own observation.</p>
+        </section>
+        <section id="sources" tabindex="-1" data-terms="source provider optional read lldp controller report expired map bonjour local network denied permissions">
+          <h3>Get a fresh optional reading</h3>
+          <p>Local refresh and <strong>Check again</strong> in review never sign in to a controller. Reports, neighbor readings and service lists over 15 minutes old drop out of current comparisons. Request only the source you need.</p>
+          <ul>
+            <li>In <strong>Sources</strong>, check your authorized profile and scope. Choose <strong>Read inventory</strong> or <strong>Check setup and read</strong>. Review the preview before using <strong>Open in Topology</strong> or <strong>Show</strong>, which add records to local history.</li>
+            <li>Use <strong>Read local LLDP</strong> with an existing neighbor agent, or <strong>Reload map</strong> with an updated file. An unchanged timestamp still describes the old observation.</li>
+            <li>For advertised printers and shares, choose <strong>Services → Browse with Bonjour</strong>. If you denied Local Network access, local settings still work. To retry, allow access in System Settings where available and restart browsing.</li>
+          </ul>
+          <p>If the report still lacks a matching assignment, leave the port unknown. Check <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/providers.md">provider permissions and supported fields</a>.</p>
+        </section>
+        <section id="wont-open" tabindex="-1" data-terms="won't open wont open can't launch cannot start blocked gatekeeper compiler sdk tools error window">
+          <h3>PortPilot won’t open</h3>
+          <p>If the menu bar icon is present, try <strong>Window → Show PortPilot</strong> (⌘1). Otherwise, look for <code>~/Applications/PortPilot.app</code> in Finder. If setup reported missing tools, finish installing them and retry from a native Apple silicon terminal.</p>
+          <p>This local source build uses an ad hoc signature. If macOS blocks a downloaded copy, keep Gatekeeper enabled and <a href="#install">build from trusted source</a>. If it still fails, check the <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/build.md">build and signing reference</a> against the error.</p>
+        </section>
+        <a class="more" href="#changes">Verify a change with fresh readings →</a>
+      </article>
+
+      <article id="updates" tabindex="-1" data-terms="update upgrade already installed version existing copy checkout rebuild">
+        <h2>Update the app</h2>
+        <p>Check <strong>PortPilot → About PortPilot</strong>. Back up your <a href="#privacy">local history</a>, choose <strong>Quit PortPilot</strong>, then update and review your trusted source checkout. In Terminal, open that project folder.</p>
+        <ul>
+          <li><strong>Installed from source?</strong> Run <code>./scripts/setup --upgrade</code> to replace an older local build in <code>~/Applications/PortPilot.app</code>.</li>
+          <li><strong>Running from the checkout?</strong> Run <code>./scripts/setup</code> to rebuild and open the temporary copy. It can’t register for login.</li>
+        </ul>
+        <p>The app opens after a successful update. Check the version again. If setup refuses the upgrade, check that the app has quit and the new build number is higher. A Developer ID copy needs its publisher’s update.</p>
+        <a class="more" href="https://github.com/jpcc0/PortPilot/blob/main/docs/build.md#upgrade-a-local-installation">Review upgrade checks and rollback →</a>
+      </article>
+
+      <article id="privacy" tabindex="-1" data-terms="privacy data history retention security keychain delete observations export telemetry local">
+        <h2>Manage privacy and data</h2>
+        <p>Names, addresses, notes and opened reports stay in plain text under <code>~/Library/Application Support/PortPilot/</code>. Keychain holds the local matching key and optional profiles. PortPilot has no telemetry service. Traffic rates come from byte counters without packet contents.</p>
+        <p>In <strong>Settings → Local history</strong>, use <strong>Keep observations</strong> to set retention. Saved versions remain until deleted. <strong>Delete history…</strong> also clears labels, approvals and saved setups after confirmation. It leaves credentials and exported files alone.</p>
+        <p><strong>Seeing records again?</strong> Connected equipment can reappear on the next check. To remove a credential separately, use <strong>Forget…</strong> in Sources. Review <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/reports.md#redaction">report redaction</a> before sharing an export.</p>
+        <a class="more" href="#remove">Stop monitoring or uninstall →</a>
+      </article>
+
+      <article id="remove" tabindex="-1" data-terms="remove uninstall quit disable stop monitoring delete portpilot trash">
+        <h2>Remove PortPilot</h2>
+        <ol>
+          <li>Leave the sample lab. In <strong>Settings</strong>, turn off <strong>Open PortPilot at login</strong>. If approval is pending, choose <strong>Remove login request</strong>.</li>
+          <li>For each saved provider in <strong>Sources</strong>, use <strong>Find saved profiles → Load profile → Forget…</strong> and confirm. This removes the profile from Keychain. It leaves historical reports in place.</li>
+          <li>Choose <strong>Quit PortPilot</strong> (⌘Q). The menu bar icon disappears and checks stop. Move <code>~/Applications/PortPilot.app</code> to the Trash.</li>
+        </ol>
+        <p><strong>Still running?</strong> Closing a window keeps the monitor active. Use <strong>Quit</strong> in the port icon’s menu before moving the app.</p>
+        <p>To erase remaining data, back up anything you want to keep first. Remove the <a href="#privacy">local history folder</a>, PortPilot preferences, the <code>local-matching</code> Keychain item for <code>com.jpcc0.PortPilot</code> and any exports you saved. Delete the checkout only if you no longer need it.</p>
+        <a class="more" href="#top">Back to Help →</a>
+      </article>
+    </main>
+  </div>
+
+  <footer class="wrap">
+    <a class="brand" href="../"><img src="../site/icon.webp" alt="" width="96" height="96">PortPilot</a>
+    <a href="../#reference">Reference</a>
+    <a href="https://github.com/jpcc0/PortPilot/issues">GitHub issues</a>
+    <a href="#top">Back to top</a>
+    <div class="theme" hidden>Site theme
+      <div role="group" aria-label="Guide appearance">
+        <button data-theme="light" title="Light" aria-label="Light"><svg aria-hidden="true"><use href="#sun"/></svg></button>
+        <button data-theme="dark" title="Dark" aria-label="Dark"><svg aria-hidden="true"><use href="#moon"/></svg></button>
+        <button data-theme="auto" title="Match system" aria-label="Match system"><svg aria-hidden="true"><use href="#auto"/></svg></button>
+      </div>
+    </div>
+  </footer>
+  <dialog aria-labelledby="viewer-title">
+    <div class="viewer-bar">
+      <span id="viewer-title"></span>
+      <a class="original" target="_blank" rel="noopener" aria-label="Open full size in new tab" title="Open full size in new tab"><svg aria-hidden="true"><use href="#expand"/></svg></a>
+      <button class="close" aria-label="Close viewer" autofocus><svg aria-hidden="true"><use href="#close"/></svg></button>
+    </div>
+    <div class="preview"></div>
+  </dialog>
+</body>
+</html>
