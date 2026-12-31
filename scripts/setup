@@ -2,68 +2,113 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+fail() { printf 'PortPilot: %s\n' "$*" >&2; exit 1; }
 login=0
 if [[ $# == 2 && $1 == --install && $2 == --login ]]; then
     login=1
-elif [[ $# -gt 1 || (${1:-} != "" && ${1:-} != --install && ${1:-} != --upgrade) ]]; then
+elif [[ $# -gt 1 || ($# == 1 && $1 != --install && $1 != --upgrade) ]]; then
     echo 'Usage: ./scripts/setup [--install [--login] | --upgrade]' >&2
     exit 2
 fi
-if [[ "${1:-}" == --upgrade ]]; then
-    ./scripts/build release
-    export TMPDIR="$PWD/.build/tmp"
-    staging=$(mktemp -d .build/upgrade.XXXXXXXX)
-    trap 'rm -rf "$staging"' EXIT
-    xcrun swiftc -swift-version 5 -target arm64-apple-macosx13.0 -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
-        -module-cache-path "$PWD/.build/cache" -parse-as-library scripts/upgrade.swift -o "$staging/upgrade"
-    "$staging/upgrade"
-    exit
+mode=${1:-}
+resume="./scripts/setup${*:+ $*}"
+echo 'Checking this Mac and the build tools…'
+[[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] ||
+    fail 'Use a native arm64 Terminal on an Apple silicon Mac. Turn off Rosetta for your terminal.'
+os=$(sw_vers -productVersion) || fail 'Could not determine the macOS version. Check About This Mac.'
+[[ ${os%%.*} =~ ^[0-9]+$ && ${os%%.*} -ge 13 ]] || fail 'PortPilot requires macOS 13 or newer.'
+
+if [[ -n "$mode" ]]; then
+    [[ ${HOME:-} == /* && "$HOME" != / && -d "$HOME" && -O "$HOME" ]] ||
+        fail 'Use your own absolute home directory. Check HOME and retry.'
+    destination="$HOME/Applications"
+    installed="$destination/PortPilot.app"
+    [[ ! -L "$destination" && ( ! -e "$destination" || ( -d "$destination" && -O "$destination" ) ) ]] ||
+        fail "Use an Applications folder you own at $destination. Files and links are refused."
+    if [[ -L "$installed" || ( -e "$installed" && ( ! -d "$installed" || ! -O "$installed" ) ) ]]; then
+        fail "Inspect $installed before retrying. Use an app folder you own. Files and links are refused."
+    fi
+    if [[ "$mode" == --install && -e "$installed" ]]; then
+        fail "$installed already exists. Quit an older local build and run ./scripts/setup --upgrade. To run from this checkout, use ./scripts/setup."
+    fi
+    if [[ "$mode" == --upgrade && ! -e "$installed" ]]; then
+        fail "No app at $installed. For a first install, use ./scripts/setup --install."
+    fi
 fi
 
-if [[ ${1:-} == --install ]]; then
-    ./scripts/build release
-    app="$PWD/.build/release/PortPilot.app"
+tools="If Command Line Tools are missing, run xcode-select --install. Wait for Apple’s installer to finish, then rerun $resume from this checkout. For an existing Xcode, check DEVELOPER_DIR."
+if [[ -z ${DEVELOPER_DIR:-} ]]; then
+    xcode-select -p >/dev/null 2>&1 || fail "$tools"
+fi
+compiler=$(xcrun --sdk macosx --find swiftc) || fail "$tools"
+sdk=$(xcrun --sdk macosx --show-sdk-path) || fail "$tools"
+[[ -x "$compiler" && -d "$sdk" ]] || fail "$tools"
+sdk_version=$(xcrun --sdk macosx --show-sdk-version) || fail "$tools"
+[[ ${sdk_version%%.*} =~ ^[0-9]+$ && ${sdk_version%%.*} -ge 13 ]] ||
+    fail "Update Command Line Tools for a macOS 13 or newer SDK, then retry $resume."
+swift=$("$compiler" --version) || fail "$tools"
+if [[ ! $swift =~ Swift[[:space:]]version[[:space:]]([0-9]+)\.([0-9]+) ]] ||
+    (( BASH_REMATCH[1] < 5 || (BASH_REMATCH[1] == 5 && BASH_REMATCH[2] < 8) )); then
+    fail "Update Command Line Tools for Apple Swift 5.8 or newer, then retry $resume."
+fi
+for tool in codesign plutil iconutil open; do
+    command -v "$tool" >/dev/null || fail "Missing macOS tool $tool. $tools"
+done
+[[ -x ./scripts/build && -r Resources/Info.plist ]] || fail 'Use a complete checkout. See docs/build.md.'
+mkdir -p .build/cache .build/tmp || fail 'Use a writable checkout with room to build PortPilot.'
+export TMPDIR="$PWD/.build/tmp"
+scratch=$(mktemp -d "$PWD/.build/setup.XXXXXXXX") || fail 'Check free space and permissions in .build.'
+trap 'rm -rf "$scratch"' EXIT
+
+if [[ -n "$mode" ]]; then
+    echo "Checking ${destination}…"
+    mkdir -p "$destination" || fail "Cannot create $destination. Check your home folder permissions."
+    if ! probe=$(mktemp -d "$destination/.PortPilot-check.XXXXXXXX") || ! rmdir "$probe"; then
+        fail "Cannot stage an app in $destination. Check permissions and free space."
+    fi
+
+    # Use the same target as scripts/build. The small helper can reject an
+    # unsupported upgrade before compiling the app, then recheck at copy time.
+    echo 'Preparing the local installer…'
+    "$compiler" -swift-version 5 -target arm64-apple-macosx13.0 -sdk "$sdk" \
+        -module-cache-path "$PWD/.build/cache" -parse-as-library scripts/upgrade.swift -o "$scratch/installer" ||
+        fail "Could not build the installer. Check for Swift 5.8 or newer and a macOS 13+ SDK. $tools"
+    if [[ "$mode" == --upgrade ]]; then
+        "$scratch/installer" --check-upgrade
+    fi
+    echo 'Building an optimized local copy. The first build can take several minutes…'
+    ./scripts/build release || fail "Build failed before installation. Check the error above, then retry $resume."
+    if [[ "$mode" == --upgrade ]]; then
+        "$scratch/installer" --upgrade
+        exit
+    fi
+
+    echo 'Verifying and installing the local app…'
+    "$scratch/installer" --install
+    app="$installed"
+    if [[ $login == 1 ]]; then
+        if [[ ${PORTPILOT_VERIFY_LAUNCH:-} == 1 ]]; then
+            echo 'Verification only. Login Items left unchanged.'
+        else
+            "$app/Contents/MacOS/PortPilot" --enable-login ||
+                echo 'Installed. Check PortPilot Settings → Open PortPilot at login for approval or retry.' >&2
+        fi
+    fi
 else
-    ./scripts/build
+    ./scripts/build || fail 'Build failed. Check the error above, then retry ./scripts/setup.'
     app="$PWD/.build/PortPilot.app"
 fi
 
-if [[ "${1:-}" == --install ]]; then
-    destination="${HOME:?Missing home directory}/Applications"
-    [[ "$destination" == /* && ! -L "$destination" ]] || { echo 'Use a local Applications folder, not a link.' >&2; exit 1; }
-    mkdir -p "$destination"
-    installed="$destination/PortPilot.app"
-    if [[ -e "$installed" || -L "$installed" ]]; then
-        echo 'PortPilot.app already exists in your Applications folder. For an older local build, quit it and run ./scripts/setup --upgrade. Use ./scripts/setup to run directly from source.' >&2
-        exit 1
-    fi
-    staging=$(mktemp -d "$destination/.PortPilot.XXXXXXXX")
-    trap 'rm -rf "$staging"' EXIT
-    ditto "$app" "$staging/PortPilot.app"
-    codesign --verify --strict "$staging/PortPilot.app"
-    mv -n "$staging/PortPilot.app" "$destination/"
-    [[ ! -e "$staging/PortPilot.app" ]] || { echo 'Destination changed. No copy was replaced.' >&2; exit 1; }
-    rmdir "$staging"
-    trap - EXIT
-    app="$installed"
-    echo "Installed PortPilot in your Applications folder."
-    if [[ $login == 1 ]]; then
-        if [[ ${PORTPILOT_VERIFY_LAUNCH:-} == 1 ]]; then
-            echo "Verification only. Login Items left unchanged."
-        else
-            "$app/Contents/MacOS/PortPilot" --enable-login || echo "Check PortPilot Settings → Open PortPilot at login." >&2
-        fi
-    fi
-fi
-
-if [[ "${PORTPILOT_VERIFY_LAUNCH:-}" == 1 ]]; then
-    log=$(mktemp .build/launch.XXXXXXXX)
-    trap 'rm -f "$log"' EXIT
-    open -n -W --stdout "$PWD/$log" "$app" --args --verify-launch
-    grep -F "Verified PortPilot live window" "$log"
+launch_failed() {
+    fail "Launch failed or was interrupted. The verified app is at $app. Sign in to a macOS desktop and open it from Finder."
+}
+trap launch_failed HUP INT TERM
+if [[ ${PORTPILOT_VERIFY_LAUNCH:-} == 1 ]]; then
+    echo 'Checking the window in a temporary session…'
+    : > "$scratch/launch" || launch_failed
+    open -n -W --stdout "$scratch/launch" "$app" --args --verify-launch || launch_failed
+    grep -F 'Verified PortPilot live window' "$scratch/launch" || launch_failed
     exit
 fi
-open "$app" || {
-    echo 'Launch failed. Sign in to a macOS desktop and open the built app from Finder.' >&2
-    exit 1
-}
+echo "Opening ${app}…"
+open "$app" || launch_failed

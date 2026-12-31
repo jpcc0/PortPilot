@@ -1,0 +1,99 @@
+#!/bin/bash
+# Only check a trusted build or an owner-approved candidate. The last step
+# executes the extracted app's finite synthetic smoke test.
+set -euo pipefail
+export LC_ALL=C
+fail() { printf 'PortPilot: %s\n' "$*" >&2; exit 1; }
+distribution=0
+if [[ ${1:-} == --distribution ]]; then
+    distribution=1
+    shift
+    [[ ${EXPECTED_TEAM_ID:-} =~ ^[A-Z0-9]{10}$ ]] ||
+        fail 'Set EXPECTED_TEAM_ID from the release owner before checking a distribution.'
+fi
+[[ $# == 1 && $1 == *.zip ]] || fail 'Usage: ./scripts/check-release [--distribution] path/to/PortPilot-….zip'
+zip=$1
+[[ $zip == /* ]] || zip="$PWD/$zip"
+archive=${zip##*/}
+cd "$(dirname "$0")/.."
+manifest=Resources/Info.plist
+field() { plutil -extract "$2" raw -expect string "$1"; }
+version=$(field "$manifest" CFBundleShortVersionString)
+build=$(field "$manifest" CFBundleVersion)
+[[ $version =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ && $build =~ ^[1-9][0-9]*$ ]] ||
+    fail 'Expected a three-part version and positive integer build in Resources/Info.plist.'
+stem="PortPilot-$version-macOS-arm64"
+[[ $archive == "$stem.zip" || $archive == "$stem-notarized.zip" ]] ||
+    fail "Expected the $stem ZIP for this checkout."
+[[ -f "$zip" && ! -L "$zip" && -f "$zip.sha256" && ! -L "$zip.sha256" ]] ||
+    fail 'Place the ZIP and matching .zip.sha256 file together. Links are refused.'
+
+mkdir -p .build
+work=$(mktemp -d "$PWD/.build/check-release.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+# Calculate over the exact copy we will extract. Never let a supplied
+# checksum file choose which paths to read.
+cp "$zip" "$work/$archive"
+(cd "$work" && shasum -a 256 "$archive") > "$work/measured"
+cmp -s "$work/measured" "$zip.sha256" || fail 'SHA-256 or filename mismatch. Stop and obtain a trusted pair.'
+cat "$work/measured"
+
+# Allow one app and ditto's AppleDouble metadata. PortPilot ships no links.
+unzip -Z1 "$work/$archive" | awk '
+    /(^|\/)\.\.?(\/|$)/ || /\\/ || seen[$0]++ { exit 1 }
+    /^PortPilot\.app\// || /^__MACOSX\/(PortPilot\.app\/.*|\._PortPilot\.app)?$/ { next }
+    { exit 1 }
+' || fail 'Unexpected ZIP layout. Expected only PortPilot.app.'
+unzip -Z -l "$work/$archive" | awk '/^l/ { exit 1 }' || fail 'Links are refused in the ZIP.'
+ditto -x -k "$work/$archive" "$work/extracted" || fail 'Cannot extract the ZIP. Check disk space and retry.'
+app="$work/extracted/PortPilot.app"
+plist="$app/Contents/Info.plist"
+binary="$app/Contents/MacOS/PortPilot"
+[[ -d "$app" && -f "$binary" && -x "$binary" && -s "$app/Contents/Resources/PortPilot.icns" ]] ||
+    fail 'Incomplete PortPilot.app in the ZIP.'
+[[ -z $(find "$app" -type l -print) ]] || fail 'Links are refused in the extracted app.'
+for key in CFBundleShortVersionString CFBundleVersion CFBundleIdentifier CFBundleExecutable CFBundlePackageType LSMinimumSystemVersion; do
+    [[ $(field "$plist" "$key") == "$(field "$manifest" "$key")" ]] ||
+        fail "Extracted $key differs from Resources/Info.plist."
+done
+[[ $(field "$plist" CFBundleIdentifier) == com.jpcc0.PortPilot &&
+   $(field "$plist" CFBundleExecutable) == PortPilot &&
+   $(field "$plist" CFBundlePackageType) == APPL &&
+   $(field "$plist" LSMinimumSystemVersion) == 13.0 ]] ||
+    fail 'Expected com.jpcc0.PortPilot, executable PortPilot and minimum macOS 13.0.'
+[[ $(xcrun lipo -archs "$binary") == arm64 ]] || fail 'Expected an arm64-only executable.'
+target=$(xcrun vtool -show-build "$binary" | awk '$1 == "platform" {print $2} $1 == "minos" {print $2}')
+[[ $target == $'MACOS\n13.0' ]] || fail 'Expected a Mach-O deployment target of macOS 13.0.'
+printf 'Verified PortPilot %s (%s), com.jpcc0.PortPilot, arm64, macOS 13.0\n' "$version" "$build"
+
+codesign --verify --strict --all-architectures -R '=identifier "com.jpcc0.PortPilot"' "$app" ||
+    fail 'Invalid PortPilot signature in the extracted ZIP.'
+signature=$(codesign --display --verbose=4 "$app" 2>&1)
+if [[ $distribution == 1 ]]; then
+    if grep -Fxq 'Signature=adhoc' <<< "$signature"; then
+        fail 'Ad hoc builds are for testing only. Distribution requires the expected Developer ID Application signature.'
+    fi
+    [[ $archive == "$stem-notarized.zip" ]] || fail 'Expected the final -notarized.zip.'
+    requirement='=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
+    codesign --verify --strict -R "$requirement and certificate leaf[subject.OU] = \"$EXPECTED_TEAM_ID\"" "$app" ||
+        fail 'Expected a Developer ID Application signature from the release team.'
+    grep -Eq '^CodeDirectory .*flags=.*\(.*runtime.*\)' <<< "$signature" || fail 'Missing hardened runtime.'
+    grep -Eq '^Timestamp=.+' <<< "$signature" || fail 'Missing secure timestamp.'
+    xcrun stapler validate "$app" || fail 'Missing or invalid notarization ticket.'
+    assessment=$(spctl --status 2>&1) || fail 'Could not confirm the Gatekeeper assessment status.'
+    [[ $assessment == 'assessments enabled' ]] || fail 'Check on a Mac with Gatekeeper assessments enabled.'
+    spctl --assess --type execute --ignore-cache --no-cache --verbose=2 "$app" ||
+        fail 'System assessment failed. Do not distribute this ZIP.'
+else
+    [[ $archive == "$stem.zip" ]] || fail 'Use --distribution and the expected team for a notarized candidate.'
+    grep -Fxq 'Signature=adhoc' <<< "$signature" || fail 'Expected an ad hoc signature for local testing.'
+fi
+
+smoke=$("$binary" --smoke) || fail 'Extracted app failed its synthetic smoke test.'
+[[ $smoke == *'smoke passed'* ]] || fail 'Missing the smoke success message.'
+printf '%s\n' "$smoke"
+if [[ $distribution == 1 ]]; then
+    echo "PASS distribution checks for team $EXPECTED_TEAM_ID. Verify a fresh download before publication."
+else
+    echo 'PASS local ad hoc checks. Testing only. No Developer ID or notarization.'
+fi

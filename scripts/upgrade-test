@@ -3,23 +3,27 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .build/cache
-work=$(mktemp -d "$PWD/.build/upgrade-check.XXXXXXXX")
+work=$(mktemp -d "$PWD/.build/upgrade check.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
-export HOME="$work/home" TMPDIR="$work/tmp"
+export HOME="$work/home" CFFIXED_USER_HOME="$work/home" TMPDIR="$work/tmp"
 mkdir -p "$HOME/Applications" "$TMPDIR" "$HOME/Library/Application Support/PortPilot"
 history="$HOME/Library/Application Support/PortPilot/data"
 echo synthetic > "$history"
 cat > "$work/stub.c" <<'C'
 #include <string.h>
 int main(int argc, const char *argv[]) {
+#ifdef FAIL_AFTER_EXCHANGE
+    if (strstr(argv[0], "/Applications/PortPilot.app/")) return 1;
+#endif
     return argc != 2 || strcmp(argv[1], "--smoke") != 0;
 }
 C
-xcrun clang -arch arm64 "$work/stub.c" -o "$work/stub"
+xcrun clang -arch arm64 -mmacosx-version-min=13.0 "$work/stub.c" -o "$work/stub"
+xcrun clang -arch arm64 -mmacosx-version-min=13.0 -DFAIL_AFTER_EXCHANGE "$work/stub.c" -o "$work/fail"
 fixture() {
     local bundle="$1" version="$2" build="$3" identifier="$4"
     mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
-    cp "$work/stub" "$bundle/Contents/MacOS/PortPilot"
+    cp "$work/${5:-stub}" "$bundle/Contents/MacOS/PortPilot"
     local info="$bundle/Contents/Info.plist"
     cp Resources/Info.plist "$info"
     plutil -replace CFBundleShortVersionString -string "$version" "$info"
@@ -31,6 +35,9 @@ fixture "$HOME/Applications/PortPilot.app" 1.2.0 3 com.jpcc0.PortPilot
 fixture "$work/New.app" 1.3.0 4 com.jpcc0.PortPilot
 fixture "$work/Other.app" 1.3.0 4 org.example.unrelated
 fixture "$work/Older.app" 1.1.0 8 com.jpcc0.PortPilot
+fixture "$work/SameBuild.app" 1.4.0 3 com.jpcc0.PortPilot
+fixture "$work/FailedSmoke.app" 1.3.0 4 com.jpcc0.PortPilot fail
+fixture "$work/Rebuild.app" 1.3.0 5 com.jpcc0.PortPilot
 fixture "$work/Broken.app" 1.3.0 4 com.jpcc0.PortPilot
 echo changed > "$work/Broken.app/Contents/Resources/unsigned"
 ln -s New.app "$work/Link.app"
@@ -50,15 +57,17 @@ import Foundation
                   let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return nil }
             return plist["CFBundleShortVersionString"] as? String
         }
-        func reject(_ name: String) {
+        func reject(_ name: String, message: String) {
             do {
                 try upgrade(source: base.appendingPathComponent(name), applications: apps) { _ in
                     preconditionFailure("Unexpected launch")
                 }
                 preconditionFailure("Expected rejection")
-            } catch {}
+            } catch { precondition(String(describing: error).contains(message), "\(error)") }
         }
-        for name in ["Other.app", "Older.app", "Broken.app", "Link.app"] { reject(name) }
+        for name in ["Other.app", "Broken.app", "Link.app"] { reject(name, message: "Cannot verify") }
+        for name in ["Older.app", "SameBuild.app"] { reject(name, message: "Cannot upgrade") }
+        reject("FailedSmoke.app", message: "Restored 1.2.0 (3)")
         precondition(version(target) == "1.2.0")
         let next = base.appendingPathComponent("New.app")
         var launches = 0
@@ -69,13 +78,19 @@ import Foundation
                 throw Expected.launchRejected
             }
             preconditionFailure("Expected rollback")
-        } catch { precondition(launches == 1 && version(target) == "1.2.0") }
+        } catch {
+            precondition(String(describing: error).contains("Restored 1.2.0 (3) at \(target.path)"))
+            precondition(launches == 1 && version(target) == "1.2.0")
+        }
         try upgrade(source: next, applications: apps) { new in
             launches += 1
             precondition(version(new) == "1.3.0")
         }
-        reject("New.app")
+        reject("New.app", message: "Already installed")
         precondition(launches == 2 && version(target) == "1.3.0")
+        try upgrade(source: base.appendingPathComponent("Rebuild.app"), applications: apps) { _ in launches += 1 }
+        precondition(launches == 3)
+        reject("Rebuild.app", message: "Already installed 1.3.0 (5)")
     }
 }
 SWIFT
@@ -84,4 +99,5 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macosx13.0 -sdk "$(xcrun --sdk
 "$work/check" "$work"
 [[ $(cat "$history") == synthetic ]]
 codesign --verify --strict "$HOME/Applications/PortPilot.app"
-echo 'PASS protected local app, signature, version ordering, rollback after launch failure and history preservation'
+[[ -z $(find "$HOME/Applications" -name '.PortPilot-upgrade-*' -print) ]]
+echo 'PASS protected local app, signature, version and build ordering, rollback after smoke or launch failure and history preservation'

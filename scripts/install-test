@@ -1,0 +1,158 @@
+#!/bin/bash
+# Exercise the real setup and installer with a tiny ad hoc bundle and a fake
+# launch service. No code here registers a login item or opens a GUI.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p .build
+work=$(mktemp -d "$PWD/.build/install-check.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+checkout="$work/source with spaces"
+export HOME="$work/test home" CFFIXED_USER_HOME="$work/test home" TMPDIR="$work/tmp"
+export FIXTURE="$work"
+unset PORTPILOT_VERIFY_LAUNCH
+mkdir -p "$HOME" "$TMPDIR" "$work/bin" "$checkout/scripts" "$checkout/Resources"
+cp Install.command "$checkout/"
+cp scripts/setup scripts/upgrade.swift "$checkout/scripts/"
+cp Resources/Info.plist "$checkout/Resources/"
+cd "$checkout"
+apps="$HOME/Applications"
+installed="$apps/PortPilot.app"
+stub="$work/PortPilot.app/Contents"
+mkdir -p "$stub/MacOS" "$stub/Resources"
+cp Resources/Info.plist "$stub/"
+cat > "$work/stub.c" <<'C'
+#include <stdio.h>
+#include <string.h>
+int main(int argc, const char *argv[]) {
+    if (argc == 2 && !strcmp(argv[1], "--smoke")) return 0;
+    if (argc == 2 && !strcmp(argv[1], "--enable-login")) {
+        puts("Fixture login request");
+        return 3;
+    }
+    fputs("Unexpected app invocation\n", stderr);
+    return 1;
+}
+C
+xcrun clang -arch arm64 -mmacosx-version-min=13.0 "$work/stub.c" -o "$stub/MacOS/PortPilot"
+codesign --force --sign - --timestamp=none "$work/PortPilot.app"
+
+cat > scripts/build <<'BUILD'
+#!/bin/bash
+set -eu
+touch "$FIXTURE/built"
+[[ ${FORBID_BUILD:-} != 1 ]]
+out=.build
+if [[ $# != 0 ]]; then [[ $1 == release ]]; out=.build/release; fi
+mkdir -p "$out"
+ditto "$FIXTURE/PortPilot.app" "$out/PortPilot.app"
+if [[ ${RACE:-} == 1 ]]; then
+    echo occupied > "$HOME/Applications/PortPilot.app"
+fi
+BUILD
+cat > "$work/bin/open" <<'OPEN'
+#!/bin/bash
+set -eu
+target="$HOME/Applications/PortPilot.app"
+if [[ ${FROM_SOURCE:-} == 1 ]]; then target="$PWD/.build/PortPilot.app"; fi
+if [[ ${PORTPILOT_VERIFY_LAUNCH:-} == 1 ]]; then
+    [[ $# == 7 && $1 == -n && $2 == -W && $3 == --stdout && -f "$4" && $5 == "$target" &&
+       $6 == --args && $7 == --verify-launch ]]
+    if [[ ${LAUNCH:-} == no-marker ]]; then : > "$4"; else echo 'Verified PortPilot live window' > "$4"; fi
+else
+    [[ $# == 1 && $1 == "$target" ]]
+fi
+touch "$FIXTURE/opened"
+case ${LAUNCH:-} in
+    failed) exit 1 ;;
+    interrupted) kill -TERM "$$" ;;
+esac
+OPEN
+cat > "$work/bin/xcrun" <<'TOOLS'
+#!/bin/bash
+[[ ${MISSING_TOOLS:-} != 1 ]] || exit 1
+if [[ ${OLD_SDK:-} == 1 && $* == *--show-sdk-version ]]; then echo 12.5; exit; fi
+if [[ ${OLD_SWIFT:-} == 1 && $* == *'--find swiftc' ]]; then echo "$FIXTURE/bin/old-swift"; exit; fi
+exec /usr/bin/xcrun "$@"
+TOOLS
+cat > "$work/bin/old-swift" <<'SWIFT'
+#!/bin/bash
+echo 'Apple Swift version 5.7'
+SWIFT
+cat > "$work/bin/uname" <<'HOST'
+#!/bin/bash
+if [[ ${ROSETTA:-} == 1 && $1 == -m ]]; then echo x86_64; else exec /usr/bin/uname "$@"; fi
+HOST
+cat > "$work/bin/sw_vers" <<'OS'
+#!/bin/bash
+if [[ ${OLD_OS:-} == 1 ]]; then echo 12.6; else exec /usr/bin/sw_vers "$@"; fi
+OS
+chmod +x scripts/build "$work/bin/"*
+export PATH="$work/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+[[ $(command -v open) == "$work/bin/open" ]]
+log="$work/result"
+fail() { cat "$log" >&2; echo "FAIL $*" >&2; exit 1; }
+expect_failure() {
+    local message=$1
+    shift
+    if "$@" > "$log" 2>&1; then fail "Unexpected success for $*"; fi
+    grep -Fq -- "$message" "$log" || fail "Expected $message"
+}
+before_build() {
+    rm -f "$work/built"
+    FORBID_BUILD=1 expect_failure "$@"
+    [[ ! -e "$work/built" ]] || fail 'App build ran before preflight failed'
+}
+
+before_build 'Usage' ./scripts/setup --login
+before_build 'Usage' ./scripts/setup --upgrade --login
+ROSETTA=1 before_build 'native arm64' ./scripts/setup --install
+OLD_OS=1 before_build 'macOS 13' ./scripts/setup --install
+OLD_SDK=1 before_build 'macOS 13 or newer SDK' ./scripts/setup --install
+OLD_SWIFT=1 before_build 'Apple Swift 5.8' ./scripts/setup --install
+MISSING_TOOLS=1 before_build 'xcode-select --install' ./scripts/setup --install --login
+grep -Fq 'rerun ./scripts/setup --install --login' "$log" || fail 'Missing resume command'
+before_build 'first install' ./scripts/setup --upgrade
+[[ ! -e "$apps" ]]
+touch "$apps"
+before_build 'Files and links' ./scripts/setup --install
+rm "$apps"
+ln -s "$work" "$apps"
+before_build 'Files and links' ./scripts/setup --install
+unlink "$apps"
+mkdir "$apps"
+ln -s missing "$installed"
+before_build 'Files and links' ./scripts/setup --install
+before_build 'Files and links' ./scripts/setup --upgrade
+unlink "$installed"
+RACE=1 expect_failure 'Nothing replaced' ./scripts/setup --install
+[[ $(cat "$installed") == occupied && ! -e "$work/opened" ]]
+rm "$installed"
+
+./Install.command > "$log" 2>&1 || fail 'Finder entry point'
+[[ -e "$work/opened" ]]
+if grep -Fq 'Fixture login request' "$log"; then fail 'Unrequested login registration'; fi
+"$installed/Contents/MacOS/PortPilot" --smoke
+before_build './scripts/setup --upgrade' ./scripts/setup --install
+before_build 'Already installed' ./scripts/setup --upgrade
+FROM_SOURCE=1 PORTPILOT_VERIFY_LAUNCH=1 ./scripts/setup > "$log" 2>&1 || fail 'Run from checkout'
+codesign --verify --strict "$installed"
+mv "$installed" "$work/first.app"
+./scripts/setup --install --login > "$log" 2>&1 || fail 'Optional login install'
+grep -Fq 'Fixture login request' "$log" || fail 'Missing requested login registration'
+grep -Fq 'Check PortPilot Settings' "$log" || fail 'Missing approval guidance'
+mv "$installed" "$work/pending.app"
+PORTPILOT_VERIFY_LAUNCH=1 ./scripts/setup --install --login > "$log" 2>&1 || fail 'Verification launch'
+grep -Fq 'Login Items left unchanged' "$log" || fail 'Expected login opt-out'
+if grep -Fq 'Fixture login request' "$log"; then fail 'Attempted login registration'; fi
+
+for outcome in failed interrupted no-marker; do
+    mv "$installed" "$work/before-$outcome.app"
+    rm -f "$work/opened"
+    verify=0
+    if [[ $outcome == no-marker ]]; then verify=1; fi
+    PORTPILOT_VERIFY_LAUNCH=$verify LAUNCH=$outcome expect_failure "verified app is at $installed" ./scripts/setup --install
+    [[ -e "$work/opened" ]] || fail "Missed $outcome launch"
+    codesign --verify --strict "$installed"
+done
+[[ -z $(find "$apps" -name '.PortPilot*' -print) ]]
+echo 'PASS preflight, spaces, existing and racing destinations, first install, login opt-out and failed or interrupted launch'

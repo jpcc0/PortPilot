@@ -5,18 +5,25 @@ cd "$(dirname "$0")/.."
 fail() { echo "PortPilot: $*" >&2; exit 1; }
 [[ $# == 0 || ( $# == 1 && $1 == --notarize ) ]] || fail 'Usage: ./scripts/package [--notarize]'
 notarize=$#
+[[ -x ./scripts/check-release ]] || fail 'Use a complete checkout with scripts/check-release.'
+for tool in ditto shasum unzip; do
+    command -v "$tool" >/dev/null || fail "Missing macOS tool $tool. Check the local tools before packaging."
+done
+[[ ! -L dist ]] || fail 'Use a local dist directory. Links are refused.'
+mkdir -p dist || fail 'Check that the checkout can contain a dist directory.'
+[[ -w dist && -x dist ]] || fail 'Check permissions on dist before packaging.'
 if [[ $notarize == 1 ]]; then
-    [[ -n "${SIGNING_IDENTITY:-}" && -n "${NOTARY_PROFILE:-}" ]] ||
-        fail 'Set SIGNING_IDENTITY and NOTARY_PROFILE for an authorized Developer ID build. See docs/build.md.'
-    xcrun --find notarytool >/dev/null && xcrun --find stapler >/dev/null ||
+    [[ -n "${SIGNING_IDENTITY:-}" && -n "${NOTARY_PROFILE:-}" && ${EXPECTED_TEAM_ID:-} =~ ^[A-Z0-9]{10}$ ]] ||
+        fail 'Set SIGNING_IDENTITY, NOTARY_PROFILE and EXPECTED_TEAM_ID for an authorized Developer ID build. See docs/build.md.'
+    if ! xcrun --find notarytool >/dev/null || ! xcrun --find stapler >/dev/null; then
         fail 'Install a current Xcode with notarytool and stapler, or omit --notarize for a local ad hoc build.'
+    fi
 fi
 
 ./scripts/build release
 app=.build/release/PortPilot.app
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Expected a three-part app version.'
-mkdir -p dist
 work=$(mktemp -d .build/release/package.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
 archive="PortPilot-$version-macOS-arm64.zip"
@@ -26,7 +33,8 @@ if [[ $notarize == 1 ]]; then
     codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$app"
     # Apple TN3127. Check the expected app identifier and Developer ID Application certificate chain.
     requirement='=identifier "com.jpcc0.PortPilot" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
-    codesign --verify --strict -R "$requirement" "$app"
+    codesign --verify --strict -R "$requirement and certificate leaf[subject.OU] = \"$EXPECTED_TEAM_ID\"" "$app" ||
+        fail 'Wrong Developer ID Application identity or team. Nothing submitted.'
     ditto -c -k --keepParent "$app" "$work/submission.zip"
     echo 'Submitting the signed app to Apple for notarization.'
     xcrun notarytool submit "$work/submission.zip" --keychain-profile "$NOTARY_PROFILE" --wait --output-format json > "$work/status.json"
@@ -41,18 +49,14 @@ else
     echo 'Local ad hoc build. No Developer ID or notarization.'
     ditto -c -k --norsrc --keepParent "$app" "$work/$archive"
 fi
-ditto -x -k "$work/$archive" "$work/check"
-checked="$work/check/PortPilot.app"
-codesign --verify --strict --verbose=2 "$checked"
-if [[ $notarize == 1 ]]; then
-    xcrun stapler validate "$checked"
-    spctl --assess --type execute --verbose=2 "$checked"
-fi
-"$checked/Contents/MacOS/PortPilot" --smoke
 (
     cd "$work"
     shasum -a 256 "$archive" > "$archive.sha256"
-    shasum -a 256 -c "$archive.sha256"
 )
+if [[ $notarize == 1 ]]; then
+    ./scripts/check-release --distribution "$work/$archive"
+else
+    ./scripts/check-release "$work/$archive"
+fi
 mv "$work/$archive" "$work/$archive.sha256" dist/
 printf 'Created dist/%s and dist/%s.sha256\n' "$archive" "$archive"
