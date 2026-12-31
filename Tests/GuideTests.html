@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PortPilot guide checks</title>
+<p id="result">Running…</p>
+<iframe title="Local guide" width="360" height="720"></iframe>
+<script>
+// Serve the checkout locally and open /Tests/GuideTests.html. Exercise the
+// actual static documents, including browser history, without a test library.
+const frame = document.querySelector('iframe');
+const result = document.querySelector('#result');
+const failures = [];
+function expect(value, label) {
+  if (!value) failures.push(label);
+}
+function load(path) {
+  return new Promise(resolve => {
+    frame.onload = () => resolve(frame.contentDocument);
+    frame.src = '../docs/' + path;
+  });
+}
+function filter(input, value) {
+  input.value = value;
+  input.dispatchEvent(new Event('input'));
+}
+async function check() {
+  const guide = await load('index.html#guide');
+  const win = frame.contentWindow;
+  const active = hash => guide.querySelector('.feature-nav [aria-current]')?.hash === hash &&
+    !guide.querySelector(hash).hidden;
+  expect(active('#network'), 'Initial Topology panel');
+  guide.querySelector('.feature-nav a[href="#replay"]').click();
+  expect(active('#replay'), 'Replay panel');
+  const back = new Promise(resolve => win.addEventListener('hashchange', resolve, {once: true}));
+  win.history.back();
+  await back;
+  expect(win.location.hash === '#guide' && active('#network'), 'Back to Explore');
+  for (const [keys, action] of [['cmd+shift+p', 'Go to…'], ['⇧⌘P', 'Go to…'],
+                                ['cmd+option+9', 'Thunderbolt'], ['cmd shift p', 'Go to…']]) {
+    filter(guide.querySelector('.filter input'), keys);
+    const rows = guide.querySelectorAll('#commands tbody tr:not([hidden])');
+    expect(rows.length === 1 && rows[0].cells[0].textContent === action, keys);
+  }
+  const help = await load('help/index.html');
+  for (const term of ['Build failed before installation', 'build failed', 'install failed', 'SDK']) {
+    filter(help.querySelector('#topics input'), term);
+    expect(help.querySelector('#results a')?.hash === '#install', term);
+  }
+  result.textContent = failures.length ? 'FAIL ' + failures.join(', ') : 'PASS guide navigation, shortcuts and setup recovery';
+}
+check().catch(error => { result.textContent = 'FAIL ' + error; });
+</script>

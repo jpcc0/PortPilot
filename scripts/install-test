@@ -40,7 +40,7 @@ cat > scripts/build <<'BUILD'
 #!/bin/bash
 set -eu
 touch "$FIXTURE/built"
-[[ ${FORBID_BUILD:-} != 1 ]]
+[[ ${FORBID_BUILD:-} != 1 ]] || exit 1
 out=.build
 if [[ $# != 0 ]]; then [[ $1 == release ]]; out=.build/release; fi
 mkdir -p "$out"
@@ -124,6 +124,9 @@ ln -s missing "$installed"
 before_build 'Files and links' ./scripts/setup --install
 before_build 'Files and links' ./scripts/setup --upgrade
 unlink "$installed"
+FORBID_BUILD=1 expect_failure 'Build failed before installation' ./scripts/setup --install
+grep -Fq 'retry ./scripts/setup --install' "$log" || fail 'Missing build retry command'
+[[ ! -e "$installed" && ! -e "$work/opened" ]] || fail 'Installed or opened after failed build'
 RACE=1 expect_failure 'Nothing replaced' ./scripts/setup --install
 [[ $(cat "$installed") == occupied && ! -e "$work/opened" ]]
 rm "$installed"

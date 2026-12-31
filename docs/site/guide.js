@@ -71,8 +71,13 @@ function showFeature(active) {
 }
 function resolveSection() {
   const match = tabs.find(item => item.hash === location.hash);
+  // A link to Explore (or another section) has no panel in its URL.
+  // Remember the visible panel on that entry before switching tabs.
+  const saved = tabs.find(item => item.hash === history.state?.feature);
+  const active = match || saved || tabs.find(item => item.hasAttribute('aria-current')) || tabs[0];
+  showFeature(active);
+  if (!match && !saved) history.replaceState({...history.state, feature: active.hash}, '');
   if (match) {
-    showFeature(match);
     featureNav.scrollIntoView({block: 'start', behavior: 'instant'});
   }
   if (location.hash === '#shortcuts') shortcuts.open = true;
@@ -84,7 +89,6 @@ tabs.forEach(tab => tab.addEventListener('click', event => {
   showFeature(tab);
 }));
 document.querySelector('a[href="#shortcuts"]').addEventListener('click', () => { shortcuts.open = true; });
-showFeature(tabs.find(tab => tab.hash === location.hash) || tabs[0]);
 root.classList.add('enhanced');
 resolveSection();
 window.addEventListener('hashchange', resolveSection);
@@ -106,7 +110,8 @@ const field = filter.querySelector('input');
 const rows = [...document.querySelectorAll('#commands tbody tr')];
 function normalize(value) {
   return value.toLowerCase().replace(/command|cmd/g, '⌘').replace(/option|alt/g, '⌥')
-    .replace(/control|ctrl/g, '⌃').replace(/shift/g, '⇧').replace(/-/g, '−').replace(/[+\s]/g, '');
+    .replace(/control|ctrl/g, '⌃').replace(/shift/g, '⇧').replace(/-/g, '−').replace(/[+\s]/g, '')
+    .replace(/[⌃⌥⇧⌘]+/g, keys => [...'⌃⌥⇧⌘'].filter(key => keys.includes(key)).join(''));
 }
 const searchIndex = rows.map(row => [...row.cells].map(cell => normalize(cell.textContent)).join(' '));
 function filterShortcuts() {

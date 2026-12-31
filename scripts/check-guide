@@ -24,8 +24,8 @@ README_IDS = {"portpilot", "install-on-your-mac", "which-thunderbolt-port-should
 PAGES_HOST = "jpcc0.github.io"
 PREFIX = "/PortPilot/"
 INSTALL = [
-    "git clone https://github.com/jpcc0/PortPilot.git",
-    "cd PortPilot",
+    "git clone https://github.com/jpcc0/PortPilot.git &&",
+    "cd PortPilot &&",
     "./scripts/setup --install",
 ]
 
@@ -229,7 +229,7 @@ def check():
             pending.append(doc)
         return documents[path]
 
-    for path in ("README.md", LANDING, HELP):
+    for path in ("README.md", "docs/build.md", LANDING, HELP):
         if path not in files:
             errors.append(f"missing {path} (check case)")
             continue
@@ -240,6 +240,8 @@ def check():
         if lines != INSTALL:
             errors.append(f"{path}: expected default installation commands {INSTALL!r}, found {lines!r}")
 
+        if path == "docs/build.md":
+            continue
         required = TASKS if path == HELP else README_IDS if path == "README.md" else {"install", "lab", "shortcuts", "thunderbolt"}
         for name in sorted(required - (doc.articles if path == HELP else doc.ids)):
             errors.append(f"{path}: missing #{name}")
@@ -290,7 +292,7 @@ def check():
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
-    print(f"Verified {count} local guide references in {len(documents)} files and {len(TASKS)} Help tasks, with matching install commands on all three surfaces")
+    print(f"Verified {count} local guide references in {len(documents)} files and {len(TASKS)} Help tasks, with matching install commands on all four surfaces")
     return 0
 
 

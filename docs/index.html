@@ -247,7 +247,7 @@
         <div class="kicker"><svg aria-hidden="true"><use href="#mac"/></svg> Apple silicon · macOS 13+</div>
         <h2>Install from source</h2>
         <p>PortPilot 1.5.0 builds locally with Apple’s Command Line Tools. This build uses an ad hoc signature. Keep Gatekeeper enabled.</p>
-        <p>Need the tools? Run <code class="command">xcode-select --install</code> in Terminal. Apple may require administrator approval. Wait for the installer to finish before continuing.</p>
+        <p>Check for a selected tools folder with <code>xcode-select -p</code>. If the tools are missing, run <code class="command">xcode-select --install</code> separately in Terminal. Apple may require administrator approval. Wait for the installer to finish before continuing.</p>
         <details>
           <summary>Already have a checkout or an older copy?</summary>
           <p>From the project folder, run <code>./scripts/setup</code> to try PortPilot or <code>./scripts/setup --install</code> to install it for the first time. Only installed copies can start at login.</p>
@@ -257,11 +257,11 @@
       </div>
       <div class="installer">
         <h3>New installation</h3>
-        <p>Run these three lines in Terminal to build, verify and open PortPilot. Login startup is optional and off by default.</p>
+        <p>Paste all three lines together in Terminal to build, verify and open PortPilot. Login startup is optional and off by default.</p>
         <div class="terminal">
           <div>Terminal <button class="copy" hidden>Copy commands</button></div>
-          <pre role="region" aria-label="Installation commands" tabindex="0"><code>git clone https://github.com/jpcc0/PortPilot.git
-cd PortPilot
+          <pre role="region" aria-label="Installation commands" tabindex="0"><code>git clone https://github.com/jpcc0/PortPilot.git &amp;&amp;
+cd PortPilot &amp;&amp;
 ./scripts/setup --install<span id="login-flag"></span></code></pre>
         </div>
         <div class="option" hidden>

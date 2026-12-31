@@ -73,18 +73,19 @@
     </aside>
 
     <main id="articles" tabindex="-1">
-      <article id="install" tabindex="-1" data-terms="install setup download terminal git command line tools requirements">
+      <article id="install" tabindex="-1" data-terms="install setup download terminal git command line tools requirements build failed before installation install failed compiler sdk">
         <h2>Install from source</h2>
-        <p>PortPilot 1.5.0 runs on <strong>Apple silicon with macOS 13 or later</strong>. Open Terminal. If you need Apple’s Command Line Tools, run <code class="command">xcode-select --install</code> separately. Apple may require administrator approval. Wait for the installer to finish before continuing.</p>
-        <p>For a new installation, run these three lines in Terminal.</p>
+        <p>PortPilot 1.5.0 runs on <strong>Apple silicon with macOS 13 or later</strong>. Open Terminal and run <code>xcode-select -p</code> to check for a selected tools folder. If you need Apple’s Command Line Tools, run <code class="command">xcode-select --install</code> separately. Apple may require administrator approval. Wait for the installer to finish before continuing.</p>
+        <p><strong>Already have the folder?</strong> Skip the clone. From your trusted checkout, run <code>./scripts/setup --install</code> once. If the app already exists, follow the <a href="#updates">upgrade steps</a>.</p>
+        <p>For a new installation, paste these lines together in Terminal.</p>
         <div class="terminal">
           <div>Terminal <button class="copy" hidden>Copy commands</button></div>
-          <pre role="region" aria-label="Installation commands" tabindex="0"><code>git clone https://github.com/jpcc0/PortPilot.git
-cd PortPilot
+          <pre role="region" aria-label="Installation commands" tabindex="0"><code>git clone https://github.com/jpcc0/PortPilot.git &amp;&amp;
+cd PortPilot &amp;&amp;
 ./scripts/setup --install</code></pre>
         </div>
         <p>Setup builds and verifies the app locally, installs it at <code>~/Applications/PortPilot.app</code> and opens <strong>Connection</strong>. Login startup is off by default. To request it at first install, use <code>./scripts/setup --install --login</code> for the last line. Next time, search for PortPilot in Spotlight.</p>
-        <p><strong>Already have the folder?</strong> Skip the clone. From your checkout, run <code>./scripts/setup --install</code> once. If the app already exists, follow the <a href="#updates">upgrade steps</a>. If it <a href="#wont-open">won’t open</a>, check the Terminal message first.</p>
+        <p><strong>Build failed before installation?</strong> Read the first error in Terminal. Check the <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/build.md#local-build">build requirements</a>. You need Apple Swift 5.8 or later and a macOS 13 or newer SDK. Install missing tools as above or update outdated tools. After fixing the error, rerun only the setup command printed in Terminal from the same project folder. If the installed app <a href="#wont-open">won’t open</a>, check the launch message.</p>
         <a class="more" href="#first-run">Save your first setup →</a>
       </article>
 
@@ -111,12 +112,12 @@ cd PortPilot
         <p>Under <strong>Color</strong>, choose <strong>System</strong> to follow your Mac, or <strong>Light</strong> or <strong>Dark</strong>. Changes apply immediately across windows and the menu bar popover. Try the preview arrows without leaving your workspace. <strong>Restore defaults</strong> returns to Liquid Glass and System.</p>
         <figure class="settings-shot">
           <a class="shot" href="../media/settings.png" data-title="Settings · Simulated preview">
-            <img src="../media/settings.png" width="1060" height="1264" loading="lazy" alt="Settings showing Liquid Glass, System, Restore defaults and the older SDK explanation.">
+            <img src="../media/settings.png" width="1060" height="1264" loading="lazy" alt="Settings showing Liquid Glass, System, Restore defaults and a message that this build uses standard macOS material in place of Liquid Glass.">
           </a>
           <figcaption>Sample changes stay in memory. In live mode your choices persist when you quit and reopen PortPilot.</figcaption>
         </figure>
         <p><strong>Why does it look different?</strong> Native Liquid Glass requires macOS 26 or later and a compatible SwiftUI SDK at build time. Earlier systems or SDKs use standard macOS material. Reduce Transparency or Increase Contrast makes the backgrounds solid. Reduce Motion limits animation. These fallbacks preserve your choices.</p>
-        <a class="more" href="#updates">Check your source build →</a>
+        <a class="more" href="https://github.com/jpcc0/PortPilot/blob/main/docs/build.md#local-build">Check Liquid Glass build requirements →</a>
       </article>
 
       <article id="ports" tabindex="-1" data-terms="ssd drive thunderbolt usb4 fastest port match socket labels cable up to">
@@ -239,6 +240,7 @@ cd PortPilot
           <li>Choose <strong>Quit PortPilot</strong> (⌘Q). The menu bar icon disappears and checks stop. Move <code>~/Applications/PortPilot.app</code> to the Trash.</li>
         </ol>
         <p><strong>Still running?</strong> Closing a window keeps the monitor active. Use <strong>Quit</strong> in the port icon’s menu before moving the app.</p>
+        <p><strong>Sources unavailable or app already removed?</strong> Follow the <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/troubleshooting.md#remove-local-data">manual Keychain cleanup steps</a> for saved provider entries. Remove only confirmed PortPilot items.</p>
         <p>To erase remaining data, back up anything you want to keep first. Remove the <a href="#privacy">local history folder</a>, PortPilot preferences, the <code>local-matching</code> Keychain item for <code>com.jpcc0.PortPilot</code> and any exports you saved. Delete the checkout only if you no longer need it.</p>
         <a class="more" href="#top">Back to Help →</a>
       </article>

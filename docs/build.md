@@ -4,11 +4,11 @@
 
 Use Terminal running natively on an Apple silicon Mac with macOS 13 or later. **Only if Apple's Command Line Tools are missing**, run `xcode-select --install` and wait for Apple's installer to finish. Your Mac or organization may require administrator approval for the tools.
 
-Then run these commands in Terminal.
+Already have the source folder or app? See [existing copies and upgrades](../README.md#existing-copies-and-upgrades). For a new installation, paste these lines together in Terminal.
 
 ```sh
-git clone https://github.com/jpcc0/PortPilot.git
-cd PortPilot
+git clone https://github.com/jpcc0/PortPilot.git &&
+cd PortPilot &&
 ./scripts/setup --install
 ```
 

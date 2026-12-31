@@ -1,6 +1,6 @@
 # PortPilot
 
-PortPilot shows what’s connected to your Mac and what changed since your setup last worked.
+PortPilot shows what’s connected to your Mac and what changed since you saved a working setup.
 
 **Apple silicon · macOS 13 or later · Source only.** There’s no public app download.
 
@@ -8,19 +8,19 @@ PortPilot shows what’s connected to your Mac and what changed since your setup
 
 Press **Command–Space** to open Spotlight, type **Terminal** and press **Return**.
 
-If [Apple’s Command Line Tools](https://developer.apple.com/xcode/resources/) are missing, run `xcode-select --install` separately. Apple’s installer may require administrator approval. **Finish Apple’s installer before continuing.**
+Run `xcode-select -p` to check for a selected tools folder. If [Apple’s Command Line Tools](https://developer.apple.com/xcode/resources/) are missing, run `xcode-select --install` separately. Apple’s installer may require administrator approval. **Finish Apple’s installer before continuing.**
 
-For a first install, paste these lines into Terminal and press **Return**. [Already have the folder or app?](#existing-copies-and-upgrades)
+[Already have the folder or app?](#existing-copies-and-upgrades) For a new installation, paste these lines **together** into Terminal and press **Return**.
 
 ```sh
-git clone https://github.com/jpcc0/PortPilot.git
-cd PortPilot
+git clone https://github.com/jpcc0/PortPilot.git &&
+cd PortPilot &&
 ./scripts/setup --install
 ```
 
 The commands download the source, build PortPilot on your Mac and install it at `~/Applications/PortPilot.app` in your home folder. Setup signs and verifies the app locally. This [ad hoc signature](docs/build.md#signing-for-distribution) detects changes to the build but can’t identify its author.
 
-PortPilot opens **Connection**, showing your Mac’s default network route, local address and attached devices when available. Reopen **PortPilot** through Spotlight. Login startup is off by default.
+PortPilot opens **Connection**, showing your Mac’s default network route, local address and attached devices when available. If there’s no default route, check Wi-Fi or Ethernet and refresh. Reopen **PortPilot** through Spotlight. Login startup is off by default.
 
 Press **⇧⌘P** for **Go to…**. Search for “fast port” or “appearance” and press Return. In [**Settings → Appearance**](https://jpcc0.github.io/PortPilot/help/#appearance), choose **Liquid Glass** or **Solid** and **System**, **Light** or **Dark**. **Restore defaults** returns to Liquid Glass and System. Older SDKs and systems use standard material. Reduce Transparency or Increase Contrast switches controls to solid backgrounds. Sample changes stay in memory.
 
@@ -30,9 +30,9 @@ Press **⇧⌘P** for **Go to…**. Search for “fast port” or “appearance�
 
 **Is my dock still getting gigabit Ethernet?** [No dock? Try the lab.](#try-the-two-minute-lab)
 
-1. In **Connection**, find your dock’s Ethernet adapter. Note the name under **This Mac**, such as `en8`.
-2. Click the port icon in the menu bar. If **Default route** shows that interface, read **Negotiated**. Otherwise, check **Inspecting** in Connection. **1 Gb/s** means yes. **100 Mb/s** is a tenth of that speed. If the rate is missing, [check which connection is selected](docs/network.md#choose-an-interface).
-3. When everything works, choose **Open PortPilot → Connection → Save this setup**. Name it and click **Save**. Next time, compare **Saved** with **Current**.
+1. In **Devices**, select the dock’s Ethernet adapter. In **Overview**, look for its interface name, such as `en8`. Choose that name in the [interface menu](docs/network.md#choose-an-interface) at the top left of **Workspace → Network** (⌥⌘2).
+2. Return to **Connection** and choose **Current** if shown. Confirm **Inspecting** names that adapter, then read **Negotiated Ethernet** below the path. **1 Gb/s** is gigabit. **100 Mb/s** is one tenth of that. If the adapter or rate is missing, the speed is unknown. Use the menu bar reading only if **Default route** names the same adapter.
+3. When everything works, choose **Connection → Save this setup**. Name it and click **Save**. Next time, compare **Saved** with **Current**.
 
 <p align="center">
   <img src="docs/media/menu-bar.png" width="360" alt="Simulated Home Lab menu showing Ethernet en8 down from 1 Gb/s to 100 Mb/s"><br>
@@ -76,7 +76,7 @@ PortPilot reads local device details and traffic counters. It doesn’t capture 
 
 History, including names, addresses, notes and saved reports, is **plaintext** in `~/Library/Application Support/PortPilot/`. **Settings → Local history** controls retention. Saved versions stay until deleted. Check [exports](docs/reports.md) before sharing.
 
-To uninstall, disable login startup, forget saved profiles in **Sources**, quit and trash the app. Your history, preferences, matching key and exported files remain. [Remove those separately](docs/troubleshooting.md#remove-local-data).
+To uninstall, disable login startup, forget saved profiles in **Sources**, quit and trash the app. History, preferences, the matching key, any remaining provider credentials and exports stay on your Mac. [Remove those separately](docs/troubleshooting.md#remove-local-data).
 
 ## Gallery
 
