@@ -366,6 +366,14 @@ private func testPortEvidence() throws {
     let other02 = remote.jack(for: .station("proxmox"))!
     let remoteSelection = PortFace(two, focus: other02.focus)!.jack(for: other02.focus)
     check(remoteSelection?.socket == PortMap.Socket(device: "core", name: "02"), "Switched to same number on another switch")
+    for role in ["managed switch", "unmanaged switch"] {
+        var labeled = good
+        let core = labeled.infrastructure!.nodes.firstIndex { $0.id == "core" }!
+        labeled.infrastructure!.nodes[core].role = role
+        let focus = PortFace.Focus.station("proxmox")
+        let located = PortFace(labeled, focus: focus)?.jack(for: focus)
+        check(located?.socket == other02.socket, "Locate port lost the remote " + role)
+    }
 
     var shared = good
     shared.infrastructure?.ports?[1].speed = nil

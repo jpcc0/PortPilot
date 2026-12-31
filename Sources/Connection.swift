@@ -42,15 +42,16 @@ struct PortFace {
     init?(_ snapshot: NetworkSnapshot, focus: Focus = .station("mac")) {
         guard let report = snapshot.infrastructure, report.matches(snapshot.link), !report.isOld(at: snapshot.date),
               let socket = report.reportedSwitch else { return nil }
-        let unit: String
+        let target: String?
         switch focus {
         case .station(let id):
             let peers = report.links(at: id).filter { $0.reported && $0.trunk != true && $0.aggregate != true }
-            let peer = peers.count == 1 ? peers[0].neighbor(of: id) : nil
-            unit = peer.flatMap { report.node($0)?.role.lowercased() == "switch" ? $0 : nil } ?? socket.device
+            target = peers.count == 1 ? peers[0].neighbor(of: id) : nil
         case .port(let selected):
-            unit = report.node(selected.device).map { AtlasGraph.Role($0.role).isSwitch } == true ? selected.device : socket.device
+            target = selected.device
         }
+        let station = target.flatMap { report.node($0) }
+        let unit = station.flatMap { AtlasGraph.Role($0.role).isSwitch ? $0.id : nil } ?? socket.device
         map = report
         name = report.node(unit)?.name ?? "Switch"
         mac = unit == socket.device ? socket.name : ""
