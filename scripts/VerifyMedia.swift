@@ -7,7 +7,7 @@ let media = URL(fileURLWithPath: "docs/media", isDirectory: true)
 let proofs = URL(fileURLWithPath: ".build/media-review", isDirectory: true)
 let prepare = CommandLine.arguments.dropFirst().first == "--prepare"
 let pngs = [
-    "portpilot-icon", "settings", "menu-bar", "inventory", "replay", "connection", "before-after",
+    "portpilot-icon", "settings", "menu-bar", "inventory", "trace", "thunderbolt", "replay", "connection", "before-after",
     "recheck", "topology", "security-review", "port-comparison", "network-topology", "network-services",
     "network-compare", "security", "logical", "switch-ports", "timeline", "interface", "activity", "environments"
 ]
@@ -100,18 +100,29 @@ for (name, count) in gifs.sorted(by: { $0.key < $1.key }) {
           let gif = properties[kCGImagePropertyGIFDictionary as String] as? [String: Any],
           gif[kCGImagePropertyGIFLoopCount as String] as? Int == 0 else { fail("Invalid loop or frame count in \(name)") }
     var seconds = 0.0
+    // ImageIO can return a transparent delta for an optimized GIF. Our
+    // encoder starts from opaque screenshots and retains the previous frame.
+    // Review and compare the composited playback, including unchanged areas.
+    let canvasSize = name == "menu" ? menuSize : CGSize(width: 2280, height: 1470)
+    let bounds = CGRect(x: 0, y: 0, width: canvasSize.width / 2, height: canvasSize.height / 2)
+    guard let canvas = CGContext(data: nil, width: Int(bounds.width), height: Int(bounds.height),
+                                 bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { fail("Cannot decode " + name) }
     var previous: SHA256.Digest?
     for index in 0..<count {
-        guard let frame = CGImageSourceCreateImageAtIndex(source, index, nil),
-              let data = frame.dataProvider?.data,
+        guard let layer = CGImageSourceCreateImageAtIndex(source, index, nil),
               CGImageSourceGetStatusAtIndex(source, index) == .statusComplete,
               let values = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [String: Any],
               let info = values[kCGImagePropertyGIFDictionary as String] as? [String: Any],
               let delay = info[kCGImagePropertyGIFDelayTime as String] as? Double,
               (0.35...5).contains(delay) else { fail("Invalid frame \(index) in \(name)") }
-        let size = CGSize(width: frame.width * 2, height: frame.height * 2)
-        guard size == (name == "menu" ? menuSize : CGSize(width: 2280, height: 1470))
-            else { fail("Unexpected frame dimensions in \(name)") }
+        guard layer.width == canvas.width && layer.height == canvas.height else {
+            fail("Unexpected frame dimensions in \(name)")
+        }
+        canvas.draw(layer, in: bounds)
+        guard let frame = canvas.makeImage(), let data = frame.dataProvider?.data else {
+            fail("Cannot composite \(name) at frame \(index)")
+        }
         let digest = SHA256.hash(data: data as Data)
         guard digest != previous else { fail("No visible change in \(name) at frame \(index)") }
         previous = digest

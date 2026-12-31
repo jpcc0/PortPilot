@@ -80,6 +80,13 @@ enum Media {
             frames.append((try image(menu, contentOnly: true), seconds))
         }
 
+        // Capture the real ports list without changing any live labels or running a profiler.
+        app.go(.thunderbolt)
+        app.thunderbolt.sampleTie(false)
+        guard app.thunderbolt.report?.picks.map(\.number) == [2] else { throw Failure.verification }
+        try write(image(window), "docs/media/thunderbolt")
+        app.sample()
+
         // Start with an empty physical tree and attach the sample using the live reducer.
         app.simulateHardware(.unplug)
         app.selection = nil
@@ -138,12 +145,35 @@ enum Media {
         app.inspectingChange = false
         app.portFocus = "nas"
         try write(image(window), ".build/check-nas")
-        guard let context = app.book.context, let web = DirectoryIndex(context: context, now: network.clock)
-            .entries.first(where: { $0.station.role == "workload" }) else { throw Failure.verification }
+        guard let context = app.book.context else { throw Failure.verification }
+        let directory = DirectoryIndex(context: context, now: network.clock)
+        guard let web = directory.entries.first(where: { $0.station.role == "workload" }),
+              let trace = directory.trace(from: web.id, reading: web.selected.id, link: network.selected, now: network.clock),
+              trace.steps.map(\.name) == ["Web service", "Worker 2", "Pi 2", "Lab switch"],
+              trace.port?.socket.name == "02" else { throw Failure.verification }
         app.highlightedDevice = web.id
         app.go(.directory)
         try await Task.sleep(nanoseconds: 650_000_000)
+        // Enter and leave the same panel as a keyboard user. Fail if either
+        // shortcut is unavailable instead of publishing a second record view.
+        func shortcut(_ text: String, _ code: UInt16) throws {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                                              timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                              characters: text, charactersIgnoringModifiers: text,
+                                              isARepeat: false, keyCode: code),
+                  window.performKeyEquivalent(with: event) else { throw Failure.verification }
+        }
+        try shortcut("f", 3)
+        settle()
+        guard app.demo, app.transient, let field = window.firstResponder as? NSTextView else { throw Failure.verification }
+        field.insertText(web.name, replacementRange: field.selectedRange())
+        settle()
+        window.makeFirstResponder(nil)
         try write(image(window), "docs/media/inventory")
+        try shortcut("t", 17)
+        try write(image(window), "docs/media/trace")
+        // Verify the return shortcut after capturing, before the next workspace.
+        try shortcut("[", 33)
         app.openPage(.traffic)
         guard let link = network.selected else { throw Failure.verification }
         app.replay.start(app, link: link)
@@ -257,7 +287,9 @@ enum Media {
         try frame(2.2)
         try finish("incident")
 
+        app.tryLab()
         menu.orderFront(nil)
+        try write(image(menu, contentOnly: true), "docs/media/menu-bar")
         app.sample()
         try menuFrame(1.8)
         app.advance()
@@ -265,7 +297,6 @@ enum Media {
         try menuFrame(2)
         app.advance()
         try menuFrame(2)
-        try write(image(menu, contentOnly: true), "docs/media/menu-bar")
         app.advance()
         try menuFrame(2.2)
         app.advance()

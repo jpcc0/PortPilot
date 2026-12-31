@@ -143,7 +143,7 @@ struct QuickView: View {
 
     var body: some View {
         let route = QuickRoute(app)
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Image(nsImage: portGlyph()).foregroundColor(.blue).accessibilityHidden(true)
                 Text("PortPilot").font(.headline)
@@ -196,7 +196,7 @@ struct QuickView: View {
     }
 
     private func details(_ route: QuickRoute) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {

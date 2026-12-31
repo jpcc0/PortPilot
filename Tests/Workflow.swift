@@ -286,14 +286,16 @@ private func verifyPopover(_ delegate: PilotDelegate, capture: (NSWindow, String
     let app = delegate.model
     let popover = delegate.popover
     popover.animates = false
-    let controller = NSHostingController(rootView: QuickView(app: app))
-    popover.contentViewController = controller
+    precondition(popover.contentViewController == nil)
     let anchor = delegate.window.contentView!
     func present(from source: NSView? = nil) {
-        popover.show(relativeTo: NSRect(x: 180, y: 200, width: 20, height: 20), of: source ?? anchor, preferredEdge: .maxX)
+        delegate.showPopover(relativeTo: NSRect(x: 180, y: 200, width: 20, height: 20), of: source ?? anchor, preferredEdge: .maxX)
         Media.settle()
         precondition(popover.isShown)
     }
+    app.savedView = true
+    present()
+    let controller = popover.contentViewController!
     // SwiftUI supplies the labels separately from the native NSButtons. Exercise the
     // controls in visual order, without relying on AX permissions or screen coordinates.
     func press(row: Int, column: Int) {
@@ -307,8 +309,6 @@ private func verifyPopover(_ delegate: PilotDelegate, capture: (NSWindow, String
         line[column].performClick(nil)
         Media.settle()
     }
-    app.savedView = true
-    present()
     controller.view.window?.appearance = NSAppearance(named: .aqua)
     try capture(controller.view.window!, "popover", true)
     press(row: 0, column: 0) // Review changes

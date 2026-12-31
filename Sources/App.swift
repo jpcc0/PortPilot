@@ -63,6 +63,11 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
         // Select the session before a hosting view can resolve the live preferences.
         model.start(demonstration: capture || args.contains("--demo"), temporary: capture || measure || launchCheck)
         model.appearance.color.apply()
+        // Resolve the requested workspace before SwiftUI lays out the first room.
+        if args.contains("--network") && !capture {
+            if model.demo { model.tryLab() } else { model.openNetwork() }
+        }
+        if args.contains("--thunderbolt") && !capture { model.go(.thunderbolt) }
         prepareWindow()
         if !capture {
             for name in [NSApplication.didBecomeActiveNotification, NSWindow.didDeminiaturizeNotification,
@@ -89,7 +94,6 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
                 self?.updateStatus()
             }
             popover.behavior = .transient
-            popover.contentViewController = NSHostingController(rootView: QuickView(app: model))
             let center = NSWorkspace.shared.notificationCenter
             observers.append(center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
                 self?.model.gap("Mac went to sleep")
@@ -105,10 +109,6 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
                 self.open()
             }
         }
-        if args.contains("--network") && !capture {
-            if model.demo { model.tryLab() } else { model.openNetwork() }
-        }
-        if args.contains("--thunderbolt") && !capture { model.go(.thunderbolt) }
         if Self.shouldOpenWindow(login: login, demo: model.demo, verification: capture || launchCheck || measure) { open() }
         if capture {
             Task { @MainActor in
@@ -194,6 +194,13 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
         let review = count == 0 ? "" : count == 1 ? ", 1 connection for review" : ", \(count) connections for review"
         status?.button?.setAccessibilityLabel("PortPilot" + sample + review + rates)
     }
+    // Avoid creating an unused second SwiftUI hierarchy on every launch.
+    func showPopover(relativeTo rect: NSRect, of view: NSView, preferredEdge edge: NSRectEdge) {
+        if popover.contentViewController == nil {
+            popover.contentViewController = NSHostingController(rootView: QuickView(app: model))
+        }
+        popover.show(relativeTo: rect, of: view, preferredEdge: edge)
+    }
     @objc func togglePopover() {
         if popover.isShown { popover.performClose(nil) }
         else if let sheet = window.attachedSheet ?? settings?.attachedSheet {
@@ -203,7 +210,7 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
             model.network.reopenSample()
             model.refreshOnReturn()
             popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            showPopover(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
     }
     @objc func open() {

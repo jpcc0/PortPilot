@@ -112,7 +112,7 @@ struct IncidentRoom: View {
             }
             Divider()
             WorkspaceFooter(app: app)
-        }.background(panel)
+        }.background(panel).ignoresSafeArea()
         .sheet(item: $export) { selection in TimelineExport(report: selection.report) }
         .onAppear {
             through = Calendar.current.dateInterval(of: .minute, for: app.bookTime)?.start ?? app.bookTime
