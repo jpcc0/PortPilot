@@ -24,6 +24,21 @@ export CLANG_MODULE_CACHE_PATH="$PWD/.build/cache"
 flags=(-swift-version 5 -target arm64-apple-macosx13.0 -sdk "$sdk"
        -module-cache-path "$CLANG_MODULE_CACHE_PATH" -file-prefix-map "$PWD=."
        -whole-module-optimization)
+# Probe the exact SwiftUI overload with the selected compiler, SDK and target.
+# The running Mac can be newer than its Command Line Tools (or vice versa).
+if [[ ${PORTPILOT_DISABLE_GLASS:-0} != 1 ]] &&
+    "$compiler" "${flags[@]}" -parse-as-library -c -o /dev/null - 2>/dev/null <<'SWIFT'
+import SwiftUI
+@available(macOS 26.0, *)
+struct GlassProbe: View {
+    var body: some View {
+        Color.clear.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+SWIFT
+then
+    flags+=(-D PORTPILOT_HAS_GLASS)
+fi
 out=.build
 case "${1:-debug}" in
     debug) flags+=(-Onone) ;;
