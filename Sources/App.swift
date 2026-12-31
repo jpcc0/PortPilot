@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import UserNotifications
 
@@ -35,10 +36,11 @@ struct PortPilot {
 }
 #endif
 
-final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate, NSMenuItemValidation {
     let model = Pilot()
     let popover = NSPopover()
     var status: NSStatusItem?
+    private var statusMode: AnyCancellable?
     var window: NSWindow!
     var settings: NSWindow?
     var observers: [NSObjectProtocol] = []
@@ -58,25 +60,8 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
             guard let self, !self.model.demo else { return }
             NSApp.terminate(nil)
         }
-        model.showWindow = { [weak self] in self?.open() }
-        model.openSettings = { [weak self] in self?.preferences() }
-        model.statusUpdate = { [weak self] in self?.updateStatus() }
-        makeMenu()
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1140, height: 735), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-        window.title = "PortPilot"
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 820, height: 545)
-        window.contentView = NSHostingView(rootView: PilotWindow(app: model).tint(.blue))
-        if capture, let screen = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
-            window.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - 570, y: screen.visibleFrame.midY - 367))
-        } else { window.center() }
+        prepareWindow()
         if !capture {
-            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
-                self?.model.showingWindow = false
-                self?.model.network.setBrowsing(false)
-            })
             for name in [NSApplication.didBecomeActiveNotification, NSWindow.didDeminiaturizeNotification,
                          NSApplication.didUnhideNotification, NSWindow.didBecomeKeyNotification] {
                 observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -96,8 +81,11 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
             status?.button?.target = self
             status?.button?.action = #selector(togglePopover)
             status?.button?.toolTip = "PortPilot"
+            // Clear the Sample label on a mode switch, even before the first local check finishes.
+            statusMode = model.$demo.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in
+                self?.updateStatus()
+            }
             popover.behavior = .transient
-            popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             popover.contentViewController = NSHostingController(rootView: QuickView(app: model))
             let center = NSWorkspace.shared.notificationCenter
             observers.append(center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
@@ -119,7 +107,7 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
             if model.demo { model.tryLab() } else { model.openNetwork() }
         }
         if args.contains("--thunderbolt") && !capture { model.go(.thunderbolt) }
-        if !login || capture || launchCheck || measure || model.demo { open() }
+        if Self.shouldOpenWindow(login: login, demo: model.demo, verification: capture || launchCheck || measure) { open() }
         if capture {
             Task { @MainActor in
                 do {
@@ -148,6 +136,31 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
             DispatchQueue.main.asyncAfter(deadline: .now() + 28) { NSApp.terminate(nil) }
         }
     }
+    static func shouldOpenWindow(login: Bool, demo: Bool, verification: Bool) -> Bool {
+        !login || demo || verification
+    }
+    func prepareWindow() {
+        model.showWindow = { [weak self] in self?.open() }
+        model.openSettings = { [weak self] in self?.preferences() }
+        model.statusUpdate = { [weak self] in self?.updateStatus() }
+        makeMenu()
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1140, height: 735), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.title = "PortPilot"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isReleasedWhenClosed = false
+        window.minSize = NSSize(width: 820, height: 545)
+        window.contentView = NSHostingView(rootView: PilotWindow(app: model).tint(.blue))
+        if capture, let screen = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
+            window.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - 570, y: screen.visibleFrame.midY - 367))
+        } else { window.center() }
+        if !capture {
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+                self?.model.showingWindow = false
+                self?.model.network.setBrowsing(false)
+            })
+        }
+    }
     func applicationWillTerminate(_ note: Notification) {
         if let focusObserver { DistributedNotificationCenter.default().removeObserver(focusObserver) }
         model.stop()
@@ -173,13 +186,21 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
     }
     func updateStatus() {
         let count = model.showCount ? model.reviewRoots.count : 0
-        status?.button?.title = (count > 0 ? " \(count)" : "") + (model.replay.compact.map { " " + $0 } ?? "")
-        status?.button?.setAccessibilityLabel("PortPilot, \(count) connections for review")
+        let sample = model.demo ? " Sample" : ""
+        let rates = model.replay.compact.map { " " + $0 } ?? ""
+        status?.button?.title = sample + (count > 0 ? " \(count)" : "") + rates
+        let review = count == 0 ? "" : count == 1 ? ", 1 connection for review" : ", \(count) connections for review"
+        status?.button?.setAccessibilityLabel("PortPilot" + sample + review + rates)
     }
     @objc func togglePopover() {
         if popover.isShown { popover.performClose(nil) }
-        else if let button = status?.button {
+        else if let sheet = window.attachedSheet ?? settings?.attachedSheet {
+            sheet.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        } else if let button = status?.button {
+            model.network.reopenSample()
             model.refreshOnReturn()
+            popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
     }
@@ -187,6 +208,7 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
         popover.performClose(nil)
         model.showingWindow = true
         model.refreshOnReturn()
+        if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -207,21 +229,42 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
         open()
         return true
     }
+    private var canNavigate: Bool {
+        model.dialog == nil && window?.attachedSheet == nil && settings?.attachedSheet == nil && NSApp.modalWindow == nil
+    }
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(goTo), #selector(chooseRoom(_:)), #selector(chooseDetail(_:)): return canNavigate
+        default: return true
+        }
+    }
+    @objc func goTo() {
+        guard canNavigate else { return }
+        popover.performClose(nil)
+        guard let parent = settings?.isKeyWindow == true ? settings : window else { return }
+        if !parent.isKeyWindow { open() }
+        QuickFindController().present(on: parent, sample: model.demo) { [weak self] destination in
+            self?.model.showDestination(destination)
+        }
+    }
     @objc func chooseRoom(_ sender: NSMenuItem) {
-        if let name = sender.representedObject as? String, let place = Workspace(rawValue: name) {
-            model.go(place)
-            open()
+        if canNavigate, let name = sender.representedObject as? String, let place = Workspace(rawValue: name) {
+            model.showDestination(.room(place))
         }
     }
     @objc func chooseDetail(_ item: NSMenuItem) {
+        guard canNavigate else { return }
         switch item.title {
-        case "Activity": model.openPage(.traffic)
-        case "Sources": model.openPage(.providers)
-        case "Firmware": model.securitySection = "Firmware"; model.go(.security)
-        case "Incident report…": model.securitySection = "Report"; model.go(.timeline)
-        default: model.tryLab()
+        case "Activity": model.showDestination(.page(.traffic))
+        case "Sources": model.showDestination(.page(.providers))
+        case "Firmware": model.showDestination(.firmware)
+        case "Incident report…":
+            model.securitySection = "Report"
+            model.go(.timeline)
+            open()
+        case "Try sample lab": model.tryLab(); open()
+        default: break
         }
-        open()
     }
     func makeMenu() {
         let bar = NSMenu()
@@ -241,6 +284,10 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
             edit.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
         }
         let spaces = section("Workspace")
+        let find = spaces.addItem(withTitle: "Go to…", action: #selector(goTo), keyEquivalent: "P")
+        find.keyEquivalentModifierMask = [.command, .shift]
+        find.target = self
+        spaces.addItem(.separator())
         for (index, place) in Workspace.allCases.enumerated() {
             let item = spaces.addItem(withTitle: place.rawValue, action: #selector(chooseRoom(_:)), keyEquivalent: String(index + 1))
             item.keyEquivalentModifierMask = [.command, .option]

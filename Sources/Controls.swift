@@ -130,93 +130,85 @@ struct SettingsView: View {
 }
 
 struct QuickView: View {
+    @ObservedObject var app: Pilot
     @ObservedObject var net: NetworkReview
     @ObservedObject var replay: ReplayBuffer
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var expanded = true
     init(app: Pilot) { self.app = app; self.net = app.network; self.replay = app.replay }
-    @ObservedObject var app: Pilot
+
+    private var secondary: Color { contrast == .increased ? .primary : .secondary }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let route = QuickRoute(app)
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Image(nsImage: portGlyph()).foregroundColor(.blue)
+                Image(nsImage: portGlyph()).foregroundColor(.blue).accessibilityHidden(true)
                 Text("PortPilot").font(.headline)
                 Spacer()
-                if app.demo { Text("Simulated data").font(.callout).foregroundColor(.blue) }
-            }
-            Button {
-                net.followDefault()
-                app.savedView = false
-                app.portFocus = "mac"
-                app.go(.connection)
-                app.showWindow?()
-            } label: {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Text(app.environmentName).fontWeight(.semibold).lineLimit(1)
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.caption)
-                    }
-                    if let link = net.rows.first(where: { $0.primary }), !net.stale {
-                        Text("Default · " + link.id + "   " + link.address).monospacedDigit()
-                        if !link.media.isEmpty { Text(link.kind + " link · " + link.media) }
-                    } else { Text("Default route unavailable").foregroundColor(.secondary) }
-                    if let item = app.connectionChanges.first {
-                        Text(item.field + " · " + item.old + " → " + item.new).foregroundColor(amber).lineLimit(2)
-                    } else if let event = app.book.events.last(where: { $0.environmentID == net.environmentID && $0.level != .info }) {
-                        Text("Latest · " + event.title).foregroundColor(.secondary).lineLimit(1)
-                    }
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            HStack {
-                Label(app.monitoringTitle, systemImage: net.stale || app.problem != nil ? "clock.badge.exclamationmark" : "clock.arrow.2.circlepath")
-                    .foregroundColor(net.stale || app.problem != nil ? amber : .secondary)
-                if !app.demo {
-                    Text(app.localTime).monospacedDigit().foregroundColor(.secondary).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Button("Refresh now") { app.refresh() }.buttonStyle(.link).disabled(net.busy)
+                if app.demo {
+                    Label("Simulated data", systemImage: "play.rectangle.fill")
+                        .fontWeight(.semibold).foregroundColor(.blue)
                 } else {
-                    Spacer()
-                    Button("Use this Mac") { app.live() }.buttonStyle(.link)
+                    Label(app.monitoringTitle, systemImage: "clock.arrow.2.circlepath")
+                        .foregroundColor(net.stale || app.problem != nil ? amber : secondary)
                 }
-            }.font(.callout)
-            if replay.track != nil {
-                if !app.demo { Toggle("Menu bar rates", isOn: $replay.showRates) }
-                Button("Stop and clear replay") { replay.reset() }
             }
             Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 7) {
-                    if let problem = app.problem { Text(problem).foregroundColor(amber) }
-                    else if app.currentHardware.isEmpty { Text(app.loading ? "Reading connections…" : "No external devices") }
-                    ForEach(app.currentHardware.filter { $0.parent == nil }) { r in
-                        group(r, depth: 0)
-                    }
-                    Divider().padding(.vertical, 5)
-                    HStack {
-                        Button { app.openNetwork(); app.showWindow?() } label: {
-                            Label("Network topology", systemImage: "network")
-                        }
-                        Spacer()
-                        Button { app.go(.security); app.showWindow?() } label: {
-                            Label("Security", systemImage: "shield")
-                        }
-                    }.buttonStyle(.link)
-                    Button { app.openThunderbolt() } label: {
-                        Label("Compare Thunderbolt ports", systemImage: "bolt.fill")
-                    }.buttonStyle(.link)
-                    Text("Recent changes").font(.callout.weight(.semibold)).foregroundColor(.secondary)
-                    ForEach(recent) { event in
-                        Button { app.navigate(event.recordID, to: .changes) } label: {
-                            HStack {
-                                Image(systemName: event.action == .interfaces_changed ? "exclamationmark.circle" : "arrow.left.arrow.right")
-                                    .foregroundColor(event.action == .interfaces_changed ? amber : .secondary)
-                                Text(app.journal.record(event.recordID)?.name ?? "Accessory").lineLimit(1)
-                                Spacer()
-                                Text(event.action.title).font(.callout).foregroundColor(.secondary)
-                            }.contentShape(Rectangle()).frame(height: 22)
-                        }.buttonStyle(.plain)
-                    }
-                    if recent.isEmpty { Text("No changes observed").foregroundColor(.secondary) }
+            summary(route)
+            actions(route)
+            Divider()
+            navigation
+            details(route)
+        }.padding(16).frame(width: 382, height: 555).background(surface)
+    }
+
+    private var navigation: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Button { app.openThunderbolt() } label: {
+                    Label("Compare Thunderbolt ports", systemImage: "bolt.fill")
                 }
+                Spacer()
+                Button("Go to…") {
+                    NSApp.sendAction(#selector(PilotDelegate.goTo), to: NSApp.delegate, from: nil)
+                }.help("Go to a destination (⇧⌘P)")
+            }
+            HStack {
+                Button { app.showDestination(.page(.map)) } label: {
+                    Label("Network topology", systemImage: "network")
+                }
+                Spacer()
+                Button { app.showDestination(.room(.security)) } label: {
+                    Label("Security", systemImage: "shield")
+                }
+            }.buttonStyle(.link)
+            if let track = replay.track {
+                Divider()
+                replayControls(track)
+            }
+        }
+    }
+
+    private func details(_ route: QuickRoute) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let link = route.link, route.state == .current {
+                        DisclosureGroup("Route details") {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(net.rows.filter(\.primary)) { row in
+                                    Text([row.id, row.primaryRoute, row.address].compactMap { $0 }.joined(separator: " · "))
+                                    if row.id != link.id { Text(negotiated(row)) }
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                                .font(.callout).foregroundColor(secondary).monospacedDigit()
+                        }
+                    }
+                    accessories
+                    history
+                }.padding(.trailing, 6)
             }
             Divider()
             HStack {
@@ -225,10 +217,138 @@ struct QuickView: View {
                 Button("Settings…") { app.openSettings?() }
                 Button("Quit") { NSApp.terminate(nil) }
             }
-        }.padding(16).frame(width: 360, height: 555).background(surface)
+            HStack {
+                Text(app.demo ? "Live monitoring is off in the sample." : "Closing the window keeps monitoring running. Quit stops it.")
+                    .font(.caption).foregroundColor(secondary)
+                if app.demo {
+                    Spacer()
+                    Button("Use this Mac") { app.live() }.buttonStyle(.link)
+                }
+            }
+        }
     }
-    var recent: [Event] {
-        Array(app.journal.events.reversed().filter { [.interfaces_changed, .link, .disconnected, .connected].contains($0.action) }.prefix(3))
+
+    private func negotiated(_ link: LinkState) -> String {
+        link.media.isEmpty ? "Negotiated link unavailable" : "Negotiated · " + link.media
+    }
+
+    private func summary(_ route: QuickRoute) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if route.state == .missed {
+                Label("Network check missed", systemImage: "clock.badge.exclamationmark")
+                    .font(.headline).foregroundColor(amber)
+            }
+            if let link = route.link {
+                let title = route.state == .missed ? "Last known default" : "Default route"
+                let family = net.rows.filter(\.primary).count > 1 ? link.primaryRoute : nil
+                Text([title, family, app.environmentName].compactMap { $0 }.joined(separator: " · "))
+                    .font(.callout).foregroundColor(secondary).lineLimit(1)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(link.kind + " · " + link.id).font(.title3.weight(.semibold))
+                    Spacer(minLength: 4)
+                    Text(negotiated(link)).fontWeight(.medium).monospacedDigit()
+                }.accessibilityElement(children: .combine)
+            } else if route.state != .missed {
+                Text(route.state == .waiting ? "Waiting for a network check" : "No default route reported")
+                    .font(.headline)
+            }
+            if let date = route.observed {
+                Text((route.state == .missed ? "Last successful check · " : "Observed · ") + app.stamp(date))
+                    .font(.callout).foregroundColor(secondary).monospacedDigit()
+            } else if route.state == .missed {
+                Text("No successful reading yet.").foregroundColor(secondary)
+            }
+            if let change = route.change {
+                let text = "Since saved · \(change.field) · \(change.old) → \(change.new)"
+                Label(text, systemImage: "arrow.left.arrow.right")
+                    .fontWeight(.medium).foregroundColor(amber).lineLimit(2).help(text)
+            } else if let event = route.historical {
+                let subject = event.subject == route.link?.id ? "" : event.subject + " · "
+                Button {
+                    app.highlightedIncident = event.id
+                    app.showDestination(.room(.timeline))
+                } label: {
+                    Label("Historical · " + subject + event.title + " · " + app.stamp(event.date), systemImage: "clock")
+                        .font(.callout).foregroundColor(secondary).lineLimit(2)
+                }.buttonStyle(.plain).accessibilityHint("Open this event in Timeline")
+            }
+            if app.problem != nil {
+                Label("Device check missed", systemImage: "exclamationmark.triangle")
+                    .fontWeight(.medium).foregroundColor(amber)
+            }
+        }
+    }
+
+    private func actions(_ route: QuickRoute) -> some View {
+        let retry = app.demo ? route.state == .missed && net.room == .lab : route.state == .missed || app.problem != nil
+        let showRoute = route.state == .current ? "Show route" : "Open Connection"
+        return HStack {
+            if retry {
+                Button(app.demo ? "Retry sample check" : "Retry now") {
+                    if app.demo { app.simulateRefresh(2) } else { app.refresh() }
+                }.buttonStyle(.borderedProminent).fontWeight(.semibold).disabled(net.busy)
+                Button("Route") { app.showDefaultRoute() }.accessibilityLabel("Open Connection")
+                Button("Changes") { app.showDefaultRoute(changes: true) }
+            } else if route.change != nil {
+                Button("Review changes") { app.showDefaultRoute(changes: true) }.buttonStyle(.borderedProminent).fontWeight(.semibold)
+                Button(showRoute) { app.showDefaultRoute() }
+            } else {
+                Button(showRoute) { app.showDefaultRoute() }.buttonStyle(.borderedProminent).fontWeight(.semibold)
+                Button("Changes") { app.showDefaultRoute(changes: true) }
+            }
+            Spacer(minLength: 0)
+            if !app.demo && !retry {
+                Button("Refresh now") { app.refresh() }.buttonStyle(.link).disabled(net.busy)
+            }
+        }
+    }
+
+    private func replayControls(_ track: ReplayTrack) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Button { app.showDestination(.page(.traffic)) } label: {
+                    Label("Replay · " + track.interface, systemImage: "clock.arrow.circlepath")
+                }.buttonStyle(.link).lineLimit(1).accessibilityHint("Open Activity")
+                Spacer()
+                if !app.demo {
+                    Button(replay.paused ? "Resume" : "Pause") { replay.togglePause() }
+                }
+                Button("Stop and clear replay") { replay.reset() }
+            }
+            if !app.demo { Toggle("Menu bar rates", isOn: $replay.showRates) }
+        }
+    }
+
+    @ViewBuilder private var accessories: some View {
+        if let problem = app.problem { Text(problem).foregroundColor(amber) }
+        else if app.currentHardware.isEmpty {
+            Text(app.loading ? "Reading connections…" : "No external devices").foregroundColor(secondary)
+        } else {
+            DisclosureGroup("Devices (\(app.currentHardware.count))", isExpanded: $expanded) {
+                ForEach(app.currentHardware.filter { $0.parent == nil }) { r in group(r, depth: 0) }
+            }
+        }
+    }
+
+    private var history: some View {
+        let recent = app.journal.events.reversed().lazy.filter {
+            [.interfaces_changed, .link, .disconnected, .connected].contains($0.action)
+        }.prefix(3)
+        return VStack(alignment: .leading, spacing: 7) {
+            Text("Device history").font(.callout.weight(.semibold)).foregroundColor(secondary)
+            ForEach(Array(recent)) { event in
+                Button { app.navigate(event.recordID, to: .changes) } label: {
+                    HStack {
+                        Image(systemName: event.action == .interfaces_changed ? "exclamationmark.circle" : "clock")
+                            .foregroundColor(event.action == .interfaces_changed ? amber : secondary)
+                        Text(app.journal.record(event.recordID)?.name ?? "Accessory").lineLimit(1)
+                        Spacer()
+                        Text(event.action.title).font(.callout).foregroundColor(secondary)
+                    }.contentShape(Rectangle()).frame(height: 22)
+                }.buttonStyle(.plain).help(app.stamp(event.utc)).accessibilityValue(app.stamp(event.utc))
+            }
+            if recent.isEmpty { Text("No changes observed").foregroundColor(secondary) }
+        }
     }
     func group(_ r: Record, depth: Int) -> AnyView {
         let children = app.journal.live.filter { $0.parent == r.id }

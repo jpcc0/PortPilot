@@ -16,7 +16,7 @@ struct PilotWindow: View {
         HSplitView {
             if !net.atlasExpanded || app.room != .network {
                 NavigationRail(app: app, net: net)
-                    .frame(minWidth: 185, idealWidth: app.room == .devices ? 237 : 198, maxWidth: 265)
+                    .frame(minWidth: 192, idealWidth: 218, maxWidth: 265)
             }
             content.frame(minWidth: 620, maxWidth: .infinity, maxHeight: .infinity)
         }.ignoresSafeArea().accentColor(.blue)
@@ -81,16 +81,17 @@ struct PilotWindow: View {
     }
 
     func header(_ width: CGFloat) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: width < 810 ? 8 : 12) {
             Text("Devices").font(.headline)
             Spacer(minLength: 0)
-            Button { app.openNetwork() } label: {
-                if width >= 810 { Label("Network", systemImage: "network") }
-                else { Image(systemName: "network") }
-            }.help("Network topology (⌘3)").accessibilityLabel("Network topology").keyboardShortcut("3")
-            Button { app.table.toggle() } label: {
-                Image(systemName: app.table ? "list.bullet.indent" : "tablecells")
-            }.help("Switch tree and table (⌘2)").accessibilityLabel("Switch tree and table").keyboardShortcut("2")
+            ControlGroup {
+                Button { app.openNetwork(); net.page = .map } label: {
+                    Label("Network topology", systemImage: "network")
+                }.help("Network topology (⌘3)").keyboardShortcut("3")
+                Button { app.table.toggle() } label: {
+                    Label(app.table ? "Show device tree" : "Show device table", systemImage: app.table ? "list.bullet.indent" : "tablecells")
+                }.help("Switch tree and table (⌘2)").keyboardShortcut("2")
+            }.labelStyle(.iconOnly).fixedSize()
             Divider().frame(height: 18)
             Button { app.present(.approve) } label: {
                 Label("Save baseline", systemImage: "bookmark")
@@ -104,34 +105,38 @@ struct PilotWindow: View {
             } label: { Image(systemName: "square.and.arrow.up") }
                 .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Export").help("Export a local copy")
             HStack(spacing: 4) {
-                Image(systemName: "magnifyingglass").foregroundColor(.secondary)
-                TextField("Search", text: $app.search).textFieldStyle(.plain).focused($searching)
+                TextField("Search devices", text: $app.search).textFieldStyle(.roundedBorder).focused($searching)
                 if !app.search.isEmpty {
-                    Button { app.search = "" } label: { Image(systemName: "xmark.circle.fill") }.accessibilityLabel("Clear search")
+                    Button { app.search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain).foregroundColor(.secondary).accessibilityLabel("Clear search")
                 }
-            }.padding(6).frame(width: width < 810 ? 130 : 185).background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 7))
+            }.frame(width: width < 810 ? 130 : 185)
                 .background(Button("") { searching = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true))
             if width >= 810 {
                 Button { app.inspector.toggle() } label: { Image(systemName: "sidebar.right") }
                     .accessibilityLabel("Toggle inspector").help("Toggle inspector (⌘I)").keyboardShortcut("i")
             }
         }
-        .buttonStyle(.plain).labelStyle(.titleAndIcon)
-        .padding(.leading, 18).padding(.trailing, 18).frame(height: 52).background(surface)
+        .lineLimit(1).padding(.horizontal, 16).frame(height: 52).background(surface)
     }
 
     var bottom: some View {
         HStack(spacing: 12) {
             if app.demo {
-                Label("Simulated data", systemImage: "play.rectangle.fill").fontWeight(.semibold).foregroundColor(.blue)
-                Text("Desk dock  ·  \(app.step == 0 ? "Ready" : app.step == 10 ? "Baseline saved" : app.step == 30 ? "Changes observed" : app.step == 42 ? "Serial disconnected" : app.step == 45 ? "Serial reconnected" : "Custom scenario")").lineLimit(1)
-                Spacer()
+                VStack(alignment: .leading, spacing: 1) {
+                    Label("Simulated data", systemImage: "play.rectangle.fill").fontWeight(.semibold).foregroundColor(.blue).fixedSize()
+                    let step = app.step == 0 ? "Ready" : app.step == 10 ? "Baseline saved" : app.step == 30 ? "Changes observed" : app.step == 42 ? "Serial disconnected" : app.step == 45 ? "Serial reconnected" : "Custom scenario"
+                    ViewThatFits(in: .horizontal) {
+                        Text("Desk dock  ·  " + step).fixedSize()
+                        Text(step)
+                    }.font(.caption).foregroundColor(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
                 ScenarioMenu(app: app)
                 if app.step > 0 && app.step < 45 { Button("Restart") { app.sample() }.buttonStyle(.link) }
                 Button("Exit sample") { app.live() }
-                Button(app.nextTitle) { app.advance() }.buttonStyle(.borderedProminent)
+                Button(app.nextTitle) { app.advance() }.buttonStyle(.borderedProminent).fixedSize()
             } else {
-                Button { app.openSettings?() } label: { Image(systemName: "gearshape") }.buttonStyle(.plain).accessibilityLabel("Settings")
                 Text(app.problem != nil ? "Last known devices" : (app.loading ? "Reading devices…" : "\(app.journal.live.count) connected")).foregroundColor(.secondary)
                 if app.loading { ProgressView().controlSize(.small) }
                 Button { app.refresh() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.plain).help("Refresh (⌘R)").accessibilityLabel("Refresh inventory").keyboardShortcut("r")
