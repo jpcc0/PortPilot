@@ -162,6 +162,7 @@ struct PortMap: Codable, Equatable {
     // One shortest path supported by reported links. Never promote an inference.
     func path(to id: String) -> [String] {
         var seen = Set(["mac"])
+        let offline = Offline(self)
         var queue = [["mac"]]
         var offset = 0
         while offset < queue.count {
@@ -169,7 +170,7 @@ struct PortMap: Codable, Equatable {
             offset += 1
             guard let current = chain.last else { continue }
             if current == id { return chain }
-            for edge in links(at: current) where edge.reported {
+            for edge in links(at: current) where edge.reported && !offline.contains(edge) {
                 if current == "mac" && edge.port(current) != interface { continue }
                 if let next = edge.neighbor(of: current), seen.insert(next).inserted {
                     queue.append(chain + [next])

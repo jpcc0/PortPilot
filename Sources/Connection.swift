@@ -3,24 +3,35 @@ import SwiftUI
 // One port is not necessarily one client. Preserve competing accounts in the
 // detail view and never use an ambiguous edge for path highlighting.
 struct PortFace {
+    enum Focus: Equatable {
+        case station(String)
+        case port(PortMap.Socket)
+    }
+
     struct Jack: Identifiable {
-        let id: String
+        let socket: PortMap.Socket
+        var focus: Focus { .port(socket) }
+        var id: String { socket.name }
+        var client: PortMap.Station? { edges.count == 1 && !offline ? stations.first : nil }
+        private var singleEdge: PortMap.Link? { client == nil ? nil : edges.first }
+        let offline: Bool
         let info: PortMap.Port?
         let edges: [PortMap.Link]
         let stations: [PortMap.Station]
         var title: String {
-            if stations.count > 1 { return "Multiple reports" }
-            return stations.first?.name ?? info?.state ?? "Unknown"
+            if edges.count > 1 { return "Multiple reports" }
+            if offline { return "Attachment unverified · offline" }
+            return client?.name ?? info?.state ?? "Unknown"
         }
-        var speed: String? { info?.speed ?? edges.first?.speed }
-        var vlan: String? { info?.vlan ?? edges.first?.vlan }
+        var speed: String? { info?.speed ?? singleEdge?.speed }
+        var vlan: String? { info?.vlan ?? singleEdge?.vlan }
         var spokenName: String {
             ["Port " + id, title, info?.state, speed, vlan.map { "VLAN " + $0 }]
                 .compactMap { $0 }.joined(separator: ", ")
         }
         var up: Bool {
             if let state = info?.state?.lowercased() { return ["active","connected","up","online","enabled and connected"].contains(state) }
-            return !edges.isEmpty
+            return !offline && !edges.isEmpty
         }
     }
     let map: PortMap
@@ -28,29 +39,43 @@ struct PortFace {
     let mac: String
     let jacks: [Jack]
     let grid: Bool
-    init?(_ snapshot: NetworkSnapshot, focus: String = "mac") {
+    init?(_ snapshot: NetworkSnapshot, focus: Focus = .station("mac")) {
         guard let report = snapshot.infrastructure, report.matches(snapshot.link), !report.isOld(at: snapshot.date),
               let socket = report.reportedSwitch else { return nil }
-        let peers = report.links(at: focus).filter { $0.reported && $0.trunk != true && $0.aggregate != true }
-        let peer = peers.count == 1 ? peers[0].neighbor(of: focus) : nil
-        let unit = peer.flatMap { report.node($0)?.role.lowercased() == "switch" ? $0 : nil } ?? socket.device
+        let unit: String
+        switch focus {
+        case .station(let id):
+            let peers = report.links(at: id).filter { $0.reported && $0.trunk != true && $0.aggregate != true }
+            let peer = peers.count == 1 ? peers[0].neighbor(of: id) : nil
+            unit = peer.flatMap { report.node($0)?.role.lowercased() == "switch" ? $0 : nil } ?? socket.device
+        case .port(let selected):
+            unit = report.node(selected.device).map { AtlasGraph.Role($0.role).isSwitch } == true ? selected.device : socket.device
+        }
         map = report
         name = report.node(unit)?.name ?? "Switch"
         mac = unit == socket.device ? socket.name : ""
         let links = Dictionary(grouping: report.links(at: unit).filter(\.reported)) { $0.port(unit) }
         let info = Dictionary(grouping: (report.ports ?? []).filter { $0.device == unit }, by: \.name)
         let names = Set(links.keys).union(info.keys).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let offline = PortMap.Offline(report)
         jacks = names.map { id in
             let edges = links[id] ?? []
             let clients = edges.compactMap { $0.neighbor(of: unit) }.compactMap { report.node($0) }
-            return Jack(id: id, info: info[id]?.first, edges: edges, stations: clients)
+            return Jack(socket: .init(device: unit, name: id), offline: edges.contains(where: offline.contains),
+                        info: info[id]?.first, edges: edges, stations: clients)
         }
         // Numbered logical strip, not a drawing of an unknown chassis.
         grid = !info.isEmpty && names.count == info.count && names.count <= 96
             && names.enumerated().allSatisfy { Int($0.element) == $0.offset + 1 }
     }
-    func jack(for focus: String) -> Jack? {
-        jacks.first { jack in jack.stations.contains { $0.id == focus } || focus == "#port:" + jack.id }
+    func jack(for focus: Focus) -> Jack? {
+        switch focus {
+        case .port(let socket): return jacks.first { $0.socket == socket }
+        case .station("mac"): return jacks.first { $0.id == mac }
+        case .station(let id):
+            guard map.links(at: id).filter(\.reported).count == 1 else { return nil }
+            return jacks.first { $0.client?.id == id }
+        }
     }
 }
 
@@ -459,7 +484,7 @@ struct ConnectionRoom: View {
     func toggleLab() {
         app.checkStatus = nil
         app.savedView = false
-        app.portFocus = "mac"
+        app.portFocus = .station("mac")
         net.simulate(net.changed ? .normal : .slowMove)
     }
 

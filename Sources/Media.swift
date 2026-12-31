@@ -143,7 +143,7 @@ enum Media {
         try finish("portpilot")
         network.simulate(.slowMove)
         app.inspectingChange = false
-        app.portFocus = "nas"
+        app.portFocus = .station("nas")
         try write(image(window), ".build/check-nas")
         guard let context = app.book.context else { throw Failure.verification }
         let directory = DirectoryIndex(context: context, now: network.clock)

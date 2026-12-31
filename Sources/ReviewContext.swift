@@ -112,7 +112,7 @@ extension Pilot {
         savedView = false
         checkStatus = nil
         inspectingChange = false
-        portFocus = "mac"
+        portFocus = .station("mac")
         if switching && demo {
             if let id = place?.groupID, id == labID { network.room = .lab; network.simulate(.slowMove); seedCluster() }
             else if let id = place?.groupID, id == officeID { network.room = .office; network.simulate(.normal) }

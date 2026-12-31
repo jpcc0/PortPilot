@@ -78,9 +78,7 @@ extension Pilot {
         case .settings: openSettings?(); return
         case .defaultRoute: showDefaultRoute(); return
         case .room(.thunderbolt): openThunderbolt(); return
-        case .room(let room):
-            if room == .changes { savedView = false }
-            go(room)
+        case .room(let room): go(room)
         case .page(let page): openPage(page)
         case .firmware: securitySection = "Firmware"; go(.security)
         }
@@ -95,7 +93,7 @@ extension Pilot {
         if previous != network.selection { checkStatus = nil }
         savedView = false
         inspectingChange = false
-        portFocus = "mac"
+        portFocus = .station("mac")
         showWindow?()
     }
 }

@@ -78,7 +78,7 @@ extension ConnectionRoom {
             icon.accessibilityElement(children: .combine)
         } else {
             Button {
-                if hop.role == .switch { app.portFocus = "mac" }
+                if hop.role == .switch { app.portFocus = .station("mac") }
                 else if let record = hop.target { app.navigate(record) }
                 else { app.openPage(.overview) }
             } label: { icon }
@@ -102,6 +102,9 @@ extension ConnectionRoom {
             if guide.expired {
                 Text("Report expired" + (net.inventory?.date.map { " · " + app.stamp($0) } ?? "") +
                      ". Read the source again to verify the port.").foregroundColor(amber)
+            } else if let report = snapshot.infrastructure, report.matches(snapshot.link), report.offlineAttachment {
+                Text("The report lists an attachment and an offline device or port. Read the source again to verify the connection.")
+                    .foregroundColor(amber).fixedSize(horizontal: false, vertical: true)
             } else if snapshot.neighbor == nil {
                 Text(app.showingSaved ? "This version has no verified switch assignment." :
                     "No switch assignment reported for " + snapshot.link.id + ". A local address alone can’t identify a port.")
@@ -153,7 +156,7 @@ extension ConnectionRoom {
                 }
             }
             if let jack = selected {
-                let node = jack.stations.first
+                let node = jack.client
                 HStack(spacing: 12) {
                     AtlasIcon(role: AtlasGraph.Role(node?.role ?? "switch")).frame(width: 42, height: 34)
                     VStack(alignment: .leading, spacing: 3) {
@@ -208,7 +211,7 @@ extension ConnectionRoom {
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
     private func choose(_ jack: PortFace.Jack) {
-        app.portFocus = jack.stations.count == 1 ? jack.stations[0].id : "#port:" + jack.id
+        app.portFocus = jack.focus
     }
 }
 

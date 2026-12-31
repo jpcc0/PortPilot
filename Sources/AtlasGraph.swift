@@ -73,7 +73,7 @@ struct AtlasGraph {
         var status: String?
         var caption: String?
         var recordID: UUID?
-        var offline: Bool { ["disconnected", "offline", "inactive", "disabled", "down", "stopped"].contains(status?.lowercased() ?? "") }
+        var offline: Bool { PortMap.isOffline(status) }
         var online: Bool { ["connected", "online", "active", "running"].contains(status?.lowercased() ?? "") }
         mutating func add(_ key: String, _ value: String?) {
             if let value = value, !value.isEmpty { facts.append(Fact(key, value)) }
@@ -88,6 +88,7 @@ struct AtlasGraph {
         var speed: String?
         var stale = false
         var facts = [Fact]()
+        var offline = false
         func port(_ id: String) -> String { a == id ? portA : portB }
         func peer(_ id: String) -> String { a == id ? b : a }
     }
@@ -249,6 +250,7 @@ struct AtlasGraph {
                 node.add("Reported", map.observed)
                 add(node)
             }
+            let offline = PortMap.Offline(map)
             for item in visible {
                 guard let evidence = Evidence(rawValue: item.evidence) else { continue }
                 // The report may describe another interface on this Mac.
@@ -259,11 +261,13 @@ struct AtlasGraph {
                 if (a == anchor || b == anchor) && !link.media.isEmpty {
                     facts.append(Fact("Local media", link.media))
                 }
+                let unavailable = item.reported && offline.contains(item)
+                if unavailable { facts.append(Fact("Attachment", "Unverified · device or port offline")) }
                 if let vlan = item.vlan { facts.append(Fact("VLAN", vlan)) }
                 if let poe = item.poe { facts.append(Fact("PoE", poe)) }
                 if let utilization = item.utilization { facts.append(Fact("Utilization", utilization)) }
                 add(Edge(a: a, b: b, portA: item.portA, portB: item.portB,
-                         evidence: evidence, speed: item.speed, stale: historical || stale, facts: facts))
+                         evidence: evidence, speed: item.speed, stale: historical || stale, facts: facts, offline: unavailable))
             }
         }
         if let notice = notice {

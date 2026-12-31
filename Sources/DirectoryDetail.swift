@@ -278,7 +278,7 @@ struct DirectoryDetail: View {
         network.display(entry.reading, station: entry.station.id)
         if port {
             app.savedView = false
-            app.portFocus = entry.station.id
+            app.portFocus = .station(entry.station.id)
             app.go(.connection)
         } else { app.openPage(.map) }
     }

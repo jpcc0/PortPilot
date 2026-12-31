@@ -14,7 +14,7 @@ final class Pilot: ObservableObject {
     @Published var highlightedDevice: String?
     @Published var securitySection: String?
     @Published var savedView = false
-    @Published var portFocus = "mac"
+    @Published var portFocus = PortFace.Focus.station("mac")
     @Published var checkStatus: CheckOutcome?
     @Published var inspectingChange = false
     var labID: UUID?
@@ -31,6 +31,7 @@ final class Pilot: ObservableObject {
     func go(_ workspace: Workspace) {
         if workspace != .network && network.browsing { network.setBrowsing(false) }
         if workspace != .devices { network.reopenSample() }
+        if workspace == .changes { savedView = false }
         room = workspace
     }
     func openPage(_ page: NetworkPage) {
@@ -357,7 +358,7 @@ final class Pilot: ObservableObject {
         officeID = nil
         checkStatus = nil
         savedView = false
-        portFocus = "mac"
+        portFocus = .station("mac")
         inspectingChange = false
         lastHardware = nil
         firstAttempt = nil

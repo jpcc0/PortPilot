@@ -364,6 +364,7 @@ struct AtlasLayout {
         let links = highlighted.map { graph.edges[$0] }
         if links.contains(where: \.stale) { return "Historical path" }
         if path.contains(where: { graph.nodes[$0]?.offline == true }) { return "Path · Offline device" }
+        if links.contains(where: \.offline) { return "Path · Offline port" }
         if links.allSatisfy({ $0.evidence == .observed }) { return "Local observation" }
         if links.contains(where: { $0.evidence == .manual }) { return "Manual path" }
         if links.contains(where: { $0.evidence == .logical }) { return "Logical path" }

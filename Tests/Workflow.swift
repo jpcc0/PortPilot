@@ -158,11 +158,11 @@ private func testQuickRoute() {
     app.navigate(app.selection)
     app.savedView = true
     app.inspectingChange = true
-    app.portFocus = "nas"
+    app.portFocus = .station("nas")
     app.checkStatus = .matching
     precondition(net.rows.isEmpty)
     app.showDefaultRoute(changes: true)
-    precondition(app.room == .changes && net.selected?.primary == true && app.portFocus == "mac")
+    precondition(app.room == .changes && net.selected?.primary == true && app.portFocus == .station("mac"))
     precondition(!app.savedView && !app.inspectingChange && app.checkStatus == nil)
     print("PASS default vs inspected interface, scoped history, unknown link, missed check, recovery and paused sample route")
 }

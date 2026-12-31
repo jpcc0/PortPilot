@@ -130,13 +130,13 @@ private func testPortTrace() throws {
     precondition(index.trace(from: web.id, reading: cluster.id, link: link, now: now.addingTimeInterval(901))?.stop == .historical)
 
     // Connection uses the station ID, independently of the Mac's port move.
-    pilot.portFocus = "nas"
+    pilot.portFocus = .station("nas")
     for saved in [false, true, false] {
         pilot.savedView = saved
         let face = PortFace(pilot.connection!, focus: pilot.portFocus)!
         let jack = face.jack(for: pilot.portFocus)
         precondition(face.mac == (saved ? "07" : "14"))
-        precondition(jack?.id == "12" && jack?.stations.map(\.id) == ["nas"] && pilot.portFocus == "nas")
+        precondition(jack?.id == "12" && jack?.stations.map(\.id) == ["nas"] && pilot.portFocus == .station("nas"))
     }
 
     func trace(_ state: ReviewContext) -> PortTrace {
@@ -222,6 +222,7 @@ private func testPortTrace() throws {
     precondition(renamed.steps[2].name == "Renamed" && renamed.steps[2].id == pi && renamed.port?.link.evidence == "lldp")
     let cases: [(PortTrace.Stop, (inout PortMap) -> Void)] = [
         (.missingPort, { $0.links.remove(at: edge) }),
+        (.missingPort, { $0.links[edge].portA = "?" }),
         (.manual, { $0.links[edge].evidence = "manual" }),
         (.inferred, { $0.links[edge].evidence = "inferred" }),
         (.trunk, { $0.links[edge].trunk = true }),

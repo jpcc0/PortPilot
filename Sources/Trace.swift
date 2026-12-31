@@ -74,10 +74,6 @@ struct TraceReport {
         localSwitch = map.reportedSwitch != nil
     }
 
-    private func offline(_ state: String?) -> Bool {
-        ["down", "disconnected", "offline", "inactive", "disabled", "stopped"].contains(state?.lowercased() ?? "")
-    }
-
     // Equal timestamps cannot resolve competing assignments. Compare this
     // station's links independently of names, ordering and edge direction.
     private func relationships(_ row: DirectoryObservation) -> [PortMap.Link] {
@@ -112,7 +108,7 @@ struct TraceReport {
 
     private func evaluate(_ row: DirectoryObservation) -> TraceAttachment {
         if row.station.ambiguous == true || row.reading.scope?.isEmpty != false { return .unavailable(.identity) }
-        if offline(row.station.availability) { return .unavailable(.offline) }
+        if PortMap.isOffline(row.station.availability) { return .unavailable(.offline) }
         if AtlasGraph.Role(row.station.role).isSwitch { return .unavailable(.switchNode) }
         let edges = row.peers.filter { row.reading.map.links[$0.id].reported }
         let choices = assignments[row.station.id] ?? []
@@ -129,12 +125,12 @@ struct TraceReport {
         let socket = PortMap.Socket(device: peer, name: link.port(peer))
         if ports[socket]?.uplink == true { return .unavailable(.uplink) }
         if unit.ambiguous == true { return .unavailable(.identity) }
-        if offline(unit.availability) || offline(ports[socket]?.state) { return .unavailable(.offline) }
+        if choices.contains(where: { $0.kind == .offline }) { return .unavailable(.offline) }
+        guard !["", "?", "-", "unknown"].contains(socket.name.lowercased()) else { return .unavailable(.missingPort) }
         guard choices.count == 1, choices[0].kind == .unchanged, choices[0].new == socket else {
             return .unavailable(.shared)
         }
         guard row.conflicts.isEmpty else { return .unavailable(.identity) }
-        guard !["", "?", "-", "unknown"].contains(socket.name.lowercased()) else { return .unavailable(.missingPort) }
         return .reported(.init(socket: socket, switchKey: key, link: link,
                                canLocate: localSwitch && unit.role.lowercased() == "switch"))
     }

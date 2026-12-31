@@ -1,6 +1,7 @@
 import Foundation
 
 func testConnection() throws {
+    try testPortEvidence()
     testConnectionGuide()
     testConnectionChecks()
     testConnectionDraft()
@@ -73,7 +74,7 @@ func testLab() throws {
     precondition(pilot.readiness[2].result == .changed)
     precondition(pilot.connectionChanges.map(\.field).sorted() == ["Ethernet media", "Reported switch port"])
     precondition(PortFace(pilot.connection!)?.mac == "14" && pilot.connection?.link.media == "100 Mb/s")
-    pilot.portFocus = "nas"
+    pilot.portFocus = .station("nas")
     pilot.savedView = true
     let saved = PortFace(pilot.connection!)!
     precondition(saved.mac == "07" && saved.jack(for: pilot.portFocus)?.id == "12")
@@ -309,4 +310,87 @@ private func testConnectionDraft() {
     precondition(!version.matches(pilot) && net.baseline?.id == place.network?.id)
     precondition(net.baseline?.link.media == "1 Gb/s" && net.current?.link.media == "100 Mb/s")
     print("PASS setup naming guards and reverting to the earlier version")
+}
+
+private func testPortEvidence() throws {
+    LiveAccess.allow(false)
+    defer { LiveAccess.allow(true) }
+    let pilot = Pilot()
+    pilot.start(demonstration: true, temporary: true)
+    defer { pilot.stop() }
+    pilot.tryLab(changed: false)
+    let net = pilot.network
+    let base = net.baseline!
+    var failures = [String]()
+    func check(_ condition: Bool, _ message: String) {
+        if !condition { failures.append(message) }
+    }
+    func contradict(_ current: NetworkSnapshot) throws -> NetworkSnapshot {
+        var snapshot = current
+        var map = snapshot.infrastructure!
+        map.ports?[6].state = "Down"
+        let report = try PortMap.decode(JSONEncoder().encode(map))
+        snapshot.infrastructure = report
+        snapshot.attachment = report.attachment
+        return snapshot
+    }
+
+    let good = net.current!
+    let down = try contradict(good)
+    check(PortFace(down) == nil && down.attachment == nil, "Offline port highlighted")
+    check(down.infrastructure!.path(to: "access").isEmpty, "Offline socket used in a path")
+    check(down.infrastructure!.offlineAttachment, "Missing explanation for contradictory report")
+    var disabled = good
+    disabled.infrastructure?.nodes[1].availability = "DISABLED"
+    check(PortFace(disabled) == nil && disabled.infrastructure?.offlineAttachment == true, "Disabled switch verified")
+    var unnamed = good
+    unnamed.infrastructure?.links[0].portA = "?"
+    check(PortFace(unnamed) == nil && !unnamed.unavailable(from: base).isEmpty, "Unknown port verified")
+    let graph = AtlasGraph(link: down.link, records: [], map: down.infrastructure)
+    check(AtlasLayout(graph, focus: "access").pathLabel.contains("Offline"), "Map omitted offline status")
+    check(pilot.checked(down, against: base, began: down.linkDate!) == .unverified, "False match")
+    let guide = ConnectionGuide(pilot, snapshot: down, routes: net.rows)
+    check(guide.step == .incomplete && guide.sourceNeeded == .report && guide.missing.contains { $0.contains("offline") }, "Contradiction not explained")
+
+    var two = good
+    two.infrastructure?.ports?[12].state = "Up"
+    two.infrastructure?.links.append(.init(a: "pi2", portA: "eth1", b: "access", portB: "13",
+                                             evidence: "controller", speed: "100 Mb/s", vlan: "40"))
+    let face = PortFace(two)!
+    let clicked = face.jacks.first { $0.id == "13" }!
+    check(face.jack(for: .station("pi2")) == nil, "Ambiguous station selected a port")
+    let chosen = PortFace(two, focus: clicked.focus)?.jack(for: clicked.focus)
+    check(chosen?.id == "13" && chosen?.speed == "100 Mb/s" && chosen?.vlan == "40", "Second interface selected first port")
+
+    let remote = PortFace(two, focus: .station("proxmox"))!
+    let other02 = remote.jack(for: .station("proxmox"))!
+    let remoteSelection = PortFace(two, focus: other02.focus)!.jack(for: other02.focus)
+    check(remoteSelection?.socket == PortMap.Socket(device: "core", name: "02"), "Switched to same number on another switch")
+
+    var shared = good
+    shared.infrastructure?.ports?[1].speed = nil
+    shared.infrastructure?.ports?[1].vlan = nil
+    shared.infrastructure?.links.append(.init(a: "pi4", portA: "eth1", b: "access", portB: "02",
+                                               evidence: "controller", speed: "100 Mb/s", vlan: "40"))
+    let jack = PortFace(shared)!.jacks[1]
+    check(jack.title == "Multiple reports" && jack.speed == nil && jack.vlan == nil &&
+          jack.client == nil, "Shared port borrowed first client evidence")
+    shared.infrastructure?.ports?[1].vlan = "30"
+    check(PortFace(shared)!.jacks[1].vlan == "30", "Independent socket metadata lost")
+
+    net.simulate(.port)
+    let moved = net.current!
+    let key = moved.changes(from: base).first { $0.field == "Reported switch port" }!.key!
+    net.simulate(.normal)
+    let recovery = try contradict(net.current!)
+    check(!recovery.confirmedFields(from: base).contains(key), "Offline port confirmed restoration")
+    check(pilot.checked(recovery, against: base, began: recovery.linkDate!, previous: moved) == .unverified, "False recovery")
+    check(pilot.checked(net.current!, against: base, began: recovery.linkDate!, previous: moved) == .recovered, "Valid recovery blocked")
+
+    net.simulate(.slowMove)
+    pilot.savedView = true
+    pilot.go(.changes)
+    check(!pilot.showingSaved && pilot.connection?.link.media == "100 Mb/s", "Sidebar Changes kept Saved")
+    precondition(failures.isEmpty, failures.joined(separator: ", "))
+    print("PASS offline assignment, recheck, shared and multi-interface ports, Saved to Changes")
 }

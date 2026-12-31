@@ -6,8 +6,29 @@ extension PortMap {
         var name: String
     }
 
+    static func isOffline(_ state: String?) -> Bool {
+        ["down", "disconnected", "offline", "inactive", "disabled", "stopped"].contains(state?.lowercased() ?? "")
+    }
+
+    /// A reported edge cannot verify an attachment when either endpoint is down.
+    struct Offline {
+        private let devices: Set<String>
+        private let ports: Set<Socket>
+
+        init(_ map: PortMap) {
+            devices = Set(map.nodes.filter { isOffline($0.availability) }.map(\.id))
+            ports = Set((map.ports ?? []).filter { isOffline($0.state) }.map { Socket(device: $0.device, name: $0.name) })
+        }
+
+        func contains(_ link: Link) -> Bool {
+            devices.contains(link.a) || devices.contains(link.b) ||
+                ports.contains(Socket(device: link.a, name: link.portA)) ||
+                ports.contains(Socket(device: link.b, name: link.portB))
+        }
+    }
+
     struct Assignment {
-        enum Kind { case moved, added, removed, unknown, conflicting, unchanged }
+        enum Kind { case moved, added, removed, unknown, conflicting, offline, unchanged }
         var kind: Kind
         var client: Socket
         var old: Socket?
@@ -24,7 +45,10 @@ extension PortMap {
     // Comparing by device IDs alone would mix up parallel links.
     fileprivate var uplinks: [String: [Link]] {
         let units = switches.subtracting(nodes.filter { $0.ambiguous == true }.map(\.id))
-        return Dictionary(grouping: links.filter { $0.reported && units.contains($0.a) && units.contains($0.b) }) { link in
+        let offline = Offline(self)
+        return Dictionary(grouping: links.filter {
+            $0.reported && units.contains($0.a) && units.contains($0.b) && !offline.contains($0)
+        }) { link in
             let ids = [link.a, link.b].sorted()
             return [ids[0], link.port(ids[0]), ids[1], link.port(ids[1])].joined(separator: "\u{1f}")
         }
@@ -36,9 +60,11 @@ extension PortMap {
         var paths = [Socket: [Socket: Link]]()
         var uncertain = Set<Socket>()
         var conflicting = Set<Socket>()
+        var offline = Set<Socket>()
 
         init(_ map: PortMap) {
             let switches = map.switches
+            let unavailable = Offline(map)
             let ambiguous = Set(map.nodes.filter { $0.ambiguous == true }.map(\.id))
             let uplinks = Set((map.ports ?? []).filter { $0.uplink == true }.map { Socket(device: $0.device, name: $0.name) })
             var occupants = [Socket: Set<Socket>]()
@@ -56,7 +82,13 @@ extension PortMap {
                 let peer = aSwitch ? b : a
                 let outlet = aSwitch ? a : b
                 if peer.device == "mac" && peer.name != map.interface { continue }
-                guard link.reported, link.aggregate != true, link.trunk != true, !uplinks.contains(outlet),
+                if link.reported && unavailable.contains(link) {
+                    offline.insert(peer)
+                    uncertain.insert(peer)
+                    continue
+                }
+                guard !["", "?", "-", "unknown"].contains(outlet.name.lowercased()),
+                      link.reported, link.aggregate != true, link.trunk != true, !uplinks.contains(outlet),
                       !ambiguous.contains(peer.device), !ambiguous.contains(outlet.device) else {
                     uncertain.insert(peer)
                     continue
@@ -69,6 +101,11 @@ extension PortMap {
             for peers in occupants.values where peers.count > 1 { uncertain.formUnion(peers) }
             for (peer, choices) in paths where choices.count > 1 { conflicting.insert(peer) }
         }
+    }
+
+    var offlineAttachment: Bool {
+        let offline = Offline(self)
+        return links(at: "mac").contains { $0.reported && $0.port("mac") == interface && offline.contains($0) }
     }
 
     var reportedSwitch: Socket? {
@@ -94,6 +131,10 @@ extension PortMap {
                 && before?.key.device == after?.key.device
             var item = Assignment(kind: .unknown, client: peer)
             guard shared || legacy else { return item }
+            if a.offline.contains(peer) || b.offline.contains(peer) {
+                item.kind = .offline
+                return item
+            }
             if a.conflicting.contains(peer) || b.conflicting.contains(peer) {
                 item.kind = .conflicting
                 return item
@@ -197,6 +238,7 @@ struct SnapshotComparison {
                 (map.node(socket.device)?.name ?? "Switch") + " · " + socket.name
             }
             switch item.kind {
+            case .offline: missing.insert("switch attachment conflicts with offline status"); continue
             case .unknown: missing.insert("switch port"); continue
             case .conflicting: missing.insert("conflicting switch ports"); continue
             case .removed:
