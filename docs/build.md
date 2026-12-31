@@ -27,7 +27,7 @@ Setup checks the Mac, tools and destination before building the optimized app. T
 
 The minimum toolchain is Apple Swift 5.8 with a macOS 13 SDK. A full Xcode installation is optional. To choose an installed copy for one command, use `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./scripts/setup`.
 
-The native **Liquid Glass** path requires both a compatible SwiftUI SDK at build time and a compatible macOS runtime. The older supported toolchain must still build the standard appearance. Keep the deployment target at macOS 13.0 when selecting a newer SDK.
+The native **Liquid Glass** path requires both a compatible SwiftUI SDK at build time and a compatible macOS runtime. The build script probes SwiftUI support. Earlier SDKs and macOS versions before 26 use standard material. Use `PORTPILOT_DISABLE_GLASS=1 ./scripts/test` to exercise the fallback explicitly. Keep the deployment target at macOS 13.0 when selecting a newer SDK.
 
 The project uses Apple frameworks and ships no package dependencies. There is no package resolution or download step. The scripts invoke `swiftc` directly in Swift 5 language mode. The compiler cache, temporary compiler files, rendered icon and app bundles stay under `.build/`. The icon renderer in [Icon.swift](../scripts/Icon.swift) draws each size before `iconutil` assembles the icon.
 
@@ -58,7 +58,7 @@ Quit any running copy. From the repository root, run this once for a **new** ins
 ./scripts/setup --install --login
 ```
 
-Already installed? Open `~/Applications/PortPilot.app` and choose **PortPilot → Settings** (⌘,). Under **Startup and monitoring**, turn on **Open PortPilot at login**. Only installed copies at `~/Applications/PortPilot.app` or `/Applications/PortPilot.app` can request login startup. Development builds in `.build/` are replaced on rebuild. Sample settings are read-only.
+Already installed? Open `~/Applications/PortPilot.app` and choose **PortPilot → Settings** (⌘,). Under **Startup and monitoring**, turn on **Open PortPilot at login**. Only installed copies at `~/Applications/PortPilot.app` or `/Applications/PortPilot.app` can request login startup. Development builds in `.build/` are replaced on rebuild. Login and monitoring settings are read-only in the sample. Appearance changes there stay in memory.
 
 PortPilot uses Apple’s [main app login item](https://developer.apple.com/documentation/servicemanagement/smappservice/mainapp). If you see **Approval required**, click **Login Items…** and allow PortPilot in System Settings. Return to PortPilot to check that the switch is on. A [pending request](https://developer.apple.com/documentation/servicemanagement/smappservice/status-swift.enum/requiresapproval) needs your approval before macOS will start the app. When macOS identifies a login launch, look for PortPilot in the menu bar. Sign out and back in when convenient to verify startup.
 

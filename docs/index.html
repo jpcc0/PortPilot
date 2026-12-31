@@ -88,9 +88,9 @@
         <details>
           <summary>Match a port on your Mac</summary>
           <ol>
-            <li>Choose <strong>Find a port</strong> to record the current connections.</li>
+            <li>Choose <strong>Find a port</strong> and wait for two matching initial readings. Leave the test socket empty.</li>
             <li>Plug a Thunderbolt accessory into one free port and choose <strong>Check again</strong>. Eject mounted drives before moving them.</li>
-            <li>If one new connection matches, choose <strong>Name this port…</strong>, enter a label like “Rear center” and choose <strong>Save</strong>.</li>
+            <li>If only the socket you tested changed, choose <strong>Name this port…</strong>, enter a label like “Rear center” and choose <strong>Save</strong>.</li>
           </ol>
         </details>
         <a class="more" href="help/#ports">Compare ports on your Mac <span aria-hidden="true">→</span></a>
@@ -217,7 +217,7 @@
             <h3 id="monitor-heading">Keep readings current</h3>
             <p>PortPilot keeps checking your Mac from the menu bar, every 30 seconds by default. A change or wake can prompt an earlier check.</p>
             <p>Choose <strong>Settings → Refresh this Mac</strong> to change the interval. Click the sidebar status to check the age of each reading. A local refresh leaves controller reports alone.</p>
-            <p><a href="help/#login">Start at login</a> · <a href="help/#troubleshooting">Retry a missed check</a></p>
+            <p><a href="help/#appearance">Change appearance</a> · <a href="help/#login">Start at login</a> · <a href="help/#troubleshooting">Retry a missed check</a></p>
             <a class="more watch" href="media/fresh.gif" data-title="Sample lab · A missed check, a slower link and recovery"><svg aria-hidden="true"><use href="#play"/></svg>Watch a missed check and recovery</a>
             <details>
               <summary>Try a missed check in the sample lab</summary>
@@ -226,14 +226,14 @@
           </div>
           <div class="monitor-shots">
             <figure>
-              <a href="media/settings.png" class="shot" data-title="Settings · Read-only sample">
-                <img loading="lazy" src="media/settings.png" width="1060" height="1264" alt="Sample Settings show the login control and a 30-second local refresh interval.">
+              <a href="media/settings.png" class="shot" data-title="Settings · Appearance preview">
+                <img loading="lazy" src="media/settings.png" width="1060" height="1264" alt="Sample Settings with Liquid Glass and System selected, standard material on this build, login off and a 30-second local refresh interval.">
               </a>
               <figcaption>Sample Settings</figcaption>
             </figure>
             <figure>
-              <a href="media/menu-bar.png" class="shot" data-title="Menu bar · Sample desk">
-                <img loading="lazy" src="media/menu-bar.png" width="720" height="1110" alt="The sample menu shows the default route, Ethernet speed and attached USB devices.">
+              <a href="media/menu-bar.png" class="shot" data-title="Menu bar · Simulated Home Lab">
+                <img loading="lazy" src="media/menu-bar.png" width="764" height="1110" alt="The sample menu shows the default Ethernet route, a drop to 100 Mb/s and the USB devices.">
               </a>
               <figcaption>Sample menu bar <a class="watch" href="media/menu.gif" data-title="Menu bar · A serial adapter reconnects"><svg aria-hidden="true"><use href="#play"/></svg>Watch</a></figcaption>
             </figure>
@@ -247,17 +247,17 @@
         <div class="kicker"><svg aria-hidden="true"><use href="#mac"/></svg> Apple silicon · macOS 13+</div>
         <h2>Install from source</h2>
         <p>PortPilot 1.5.0 builds locally with Apple’s Command Line Tools. This build uses an ad hoc signature. Keep Gatekeeper enabled.</p>
-        <p>Need the tools? Run <code class="command">xcode-select --install</code> in Terminal and wait for Apple’s installer to finish before continuing.</p>
+        <p>Need the tools? Run <code class="command">xcode-select --install</code> in Terminal. Apple may require administrator approval. Wait for the installer to finish before continuing.</p>
         <details>
           <summary>Already have a checkout or an older copy?</summary>
           <p>From the project folder, run <code>./scripts/setup</code> to try PortPilot or <code>./scripts/setup --install</code> to install it for the first time. Only installed copies can start at login.</p>
-          <p>To upgrade an older local installation, quit PortPilot, review the updated source and run <code>./scripts/setup --upgrade</code>. See <a href="help/#updates">update instructions</a>.</p>
+          <p>To upgrade an older local installation, quit PortPilot, back up history, review the updated source and run <code>./scripts/setup --upgrade</code>. It needs a higher build number and the same or a newer version. See <a href="help/#updates">update instructions</a>.</p>
           <p>For simulated Thunderbolt ports, run <code>./scripts/demo --thunderbolt</code>.</p>
         </details>
       </div>
       <div class="installer">
         <h3>New installation</h3>
-        <p>Run these three lines in Terminal to build, verify and open PortPilot.</p>
+        <p>Run these three lines in Terminal to build, verify and open PortPilot. Login startup is optional and off by default.</p>
         <div class="terminal">
           <div>Terminal <button class="copy" hidden>Copy commands</button></div>
           <pre role="region" aria-label="Installation commands" tabindex="0"><code>git clone https://github.com/jpcc0/PortPilot.git
@@ -306,7 +306,7 @@ cd PortPilot
           </section>
           <section id="shortcuts">
             <details class="keys-panel"><summary>Keyboard shortcuts</summary>
-              <p>Use ⌘ for Command, ⌥ for Option and ⌃ for Control. Some shortcuts depend on the open workspace.</p>
+              <p>Use ⌘ for Command, ⇧ for Shift, ⌥ for Option and ⌃ for Control. In <strong>Go to…</strong>, use ↑ or ↓ to select, Return to open and Escape to cancel.</p>
               <div class="filter" hidden>
                 <label for="search">Find a shortcut</label>
                 <input type="search" id="search" placeholder="Search actions, workspaces or keys" autocomplete="off" aria-controls="commands">
@@ -315,6 +315,7 @@ cd PortPilot
               <table id="commands">
                 <thead><tr><th>Action</th><th>Where</th><th>Keys</th></tr></thead>
                 <tbody>
+                  <tr><td>Go to…</td><td>App</td><td><kbd>⇧⌘P</kbd></td></tr>
                   <tr><td>Show main window</td><td>App</td><td><kbd>⌘1</kbd></td></tr>
                   <tr><td>Settings</td><td>App</td><td><kbd>⌘,</kbd></td></tr>
                   <tr><td>Devices</td><td>App</td><td><kbd>⌥⌘1</kbd></td></tr>
@@ -326,7 +327,15 @@ cd PortPilot
                   <tr><td>Changes</td><td>App</td><td><kbd>⌥⌘7</kbd></td></tr>
                   <tr><td>Inventory</td><td>App</td><td><kbd>⌥⌘8</kbd></td></tr>
                   <tr><td>Thunderbolt</td><td>App</td><td><kbd>⌥⌘9</kbd></td></tr>
-                  <tr><td>Save setup</td><td>Connection</td><td><kbd>⌘S</kbd></td></tr>
+                  <tr><td>Search devices or inventory</td><td>Devices, Inventory</td><td><kbd>⌘F</kbd></td></tr>
+                  <tr><td>Trace to port</td><td>Inventory</td><td><kbd>⌘T</kbd></td></tr>
+                  <tr><td>Show step on map</td><td>Trace</td><td><kbd>⌘Return</kbd></td></tr>
+                  <tr><td>Back to trace</td><td>Trace map</td><td><kbd>Esc</kbd></td></tr>
+                  <tr><td>Back to record</td><td>Trace</td><td><kbd>⌘[</kbd></td></tr>
+                  <tr><td>Find a port</td><td>Thunderbolt</td><td><kbd>⌘F</kbd></td></tr>
+                  <tr><td>Check again or Retry</td><td>Thunderbolt</td><td><kbd>⌘R</kbd></td></tr>
+                  <tr><td>Name a selected port</td><td>Thunderbolt</td><td><kbd>Return</kbd></td></tr>
+                  <tr><td>Save this setup</td><td>Connection</td><td><kbd>⌘S</kbd></td></tr>
                   <tr><td>Refresh now or Check again during review</td><td>Connection</td><td><kbd>⌘R</kbd></td></tr>
                   <tr><td>Refresh inventory</td><td>Devices</td><td><kbd>⌘R</kbd></td></tr>
                   <tr><td>Network topology</td><td>Devices</td><td><kbd>⌘3</kbd></td></tr>
@@ -364,6 +373,10 @@ cd PortPilot
             <details>
               <summary>What if I declined Local Network access?</summary>
               <p>Local settings and attached hardware remain available. <a href="help/#sources">Retry optional browsing</a> if needed.</p>
+            </details>
+            <details>
+              <summary>Where can I change the app’s appearance?</summary>
+              <p>In <a href="help/#appearance">Settings → Appearance</a>, try Liquid Glass or Solid and System, Light or Dark. The controls above the data change immediately. The website’s theme is separate.</p>
             </details>
             <details>
               <summary>Why is my fix unverified?</summary>

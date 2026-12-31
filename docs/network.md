@@ -1,6 +1,6 @@
 # Follow a connection
 
-Start in **Connection**. Look for the selected interface, local address and default route. **Using** indicates that macOS reports the interface as primary. **Inspecting** means you are looking at another interface. IPv4, IPv6 and a VPN can use different paths. Open the menu bar icon for a quick view of the default link, a change and connected accessories.
+Start in **Connection**. Look for the selected interface, local address and default route. **Default route** shows the primary interface reported by macOS. **Inspecting** identifies the interface you are viewing. It may differ from the default. IPv4, IPv6 and a VPN can use different paths. Open the menu bar icon for the first default link, its observation time and a change for that interface. Expand **Route details** for other default routes. **Historical** marks an earlier event. After a missed check, the last known route retains its timestamp.
 
 The Mac can report its own configuration without a controller. A switch normally forwards frames without telling the Mac who else is attached. An IP address, gateway or client list alone cannot identify a physical socket. PortPilot never sweeps the subnet. It needs more evidence to draw the next hop.
 
@@ -12,14 +12,14 @@ Run `./scripts/demo --network` from the checkout or choose **Workspace → Try s
 2. Choose **Saved**. The previous port is 07 and the negotiated Ethernet rate is 1 Gb/s. Return to **Current** and choose port 12 to inspect the NAS. Select the switch illustration to return to the Mac's assignment.
 3. Choose **Review changes**. Check the old value, current value and source for each difference. **Check again** repeats the simulated observation. **Simulate fix** returns the lab to its earlier configuration. Recheck and open **Timeline** to see the result.
 4. Choose **Office** in the sidebar. The same adapter still has local readings. **Switch port unknown** means this environment lacks comparable socket evidence.
-5. Return to Home Lab. In [Inventory](inventory.md) follow **Web service → Worker 2 → Pi 2 → Locate port 02**. The sample includes an explicit association between the worker and the Pi. A physical switch report supplies the port.
-6. Choose **Use this Mac** to resume live observation. The Network workspace also offers **Exit sample**.
+5. Return to Home Lab. In [Inventory](inventory.md) choose **Web service → Trace to port** (⌘T). Follow **Worker 2 → Pi 2 → Lab switch · Port 02**. The sample includes an explicit association between the worker and the Pi. A physical switch report supplies the port.
+6. Choose **Use this Mac** to resume live observation.
 
 ![Simulated Home Lab showing the Mac's path and a slower Ethernet link on port 14](media/connection.png)
 
 ## Choose an interface
 
-Open **Topology** in the sidebar or **Workspace → Network** (⌥⌘2). Use the BSD interface name in the toolbar to choose an interface or saved network. The section picker provides **Topology**, **Interface**, **Activity**, **Services**, **Controllers** and **Compare**. It becomes a menu at narrow widths. The sidebar's **Sources** opens Controllers.
+Open **Topology** in the sidebar or **Workspace → Network** (⌥⌘2). Use the BSD interface name in the toolbar to choose an interface or saved network. The section picker provides **Topology**, **Interface**, **Activity**, **Services**, **Sources** and **Compare**. It becomes a menu at narrow widths. **Follow default route** returns to the primary interface.
 
 **Interface** shows available IPv4 and IPv6 settings, negotiated media, masked MAC address, service priority, DNS source, DHCP and local security indicators. [Activity](telemetry.md) measures traffic using aggregate counters. Enable [replay](replay.md) before troubleshooting if you want a local history of the next interruption. Traffic, USB bus rate and Ethernet negotiation are separate readings.
 
@@ -27,7 +27,7 @@ Live mode keeps observing local configuration while other workspaces are open. C
 
 ## Find a port
 
-Choose **Find my port…** when the source is unknown, or use **Network sources** in the network toolbar. Opening reports can add private data to local history.
+Under **Switch port unknown**, expand **Switch sources** or choose **Find my port…**. You can also use **Network sources** in the network toolbar. Opening reports can add private data to local history.
 
 | Available evidence | What to do |
 | --- | --- |

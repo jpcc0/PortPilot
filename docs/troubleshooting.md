@@ -28,7 +28,7 @@ An upgrade requires a higher build number and the same or a newer version. It ch
 
 ## Login is unavailable
 
-Sample settings are read-only. Choose **Use this Mac** to return to live readings. Quit development copies and open `~/Applications/PortPilot.app`. In **PortPilot → Settings**, turn on **Open PortPilot at login**. For **Approval required**, choose **Login Items…** and review the request in System Settings. Check the switch again. At sign-in, look for the port icon in the menu bar.
+The sample disables login changes. Appearance previews stay in memory. Choose **Use this Mac** to return to live readings. Quit development copies and open `~/Applications/PortPilot.app`. In **PortPilot → Settings**, turn on **Open PortPilot at login**. For **Approval required**, choose **Login Items…** and review the request in System Settings. Check the switch again. At sign-in, look for the port icon in the menu bar.
 
 For a first install with startup requested, use `./scripts/setup --install --login` in place of the normal install command. [Check login status](build.md#start-at-login)
 
@@ -81,4 +81,4 @@ Moving the app to the Trash leaves [local data](network.md#what-stays-on-this-ma
 
 [Report a reproducible issue](https://github.com/jpcc0/PortPilot/issues) with the version, macOS version, steps and simulated examples. Keep real names, addresses, reports and credentials private. [Report a security concern privately](../SECURITY.md).
 
-Online help (pending publication) · [Install](https://jpcc0.github.io/PortPilot/help/#install) · [First run](https://jpcc0.github.io/PortPilot/help/#first-run) · [Troubleshooting](https://jpcc0.github.io/PortPilot/help/#troubleshooting) · [Updates](https://jpcc0.github.io/PortPilot/help/#updates) · [Privacy](https://jpcc0.github.io/PortPilot/help/#privacy) · [Removal](https://jpcc0.github.io/PortPilot/help/#remove)
+Help · [Install](https://jpcc0.github.io/PortPilot/help/#install) · [First run](https://jpcc0.github.io/PortPilot/help/#first-run) · [Troubleshooting](https://jpcc0.github.io/PortPilot/help/#troubleshooting) · [Updates](https://jpcc0.github.io/PortPilot/help/#updates) · [Privacy](https://jpcc0.github.io/PortPilot/help/#privacy) · [Removal](https://jpcc0.github.io/PortPilot/help/#remove)

@@ -42,10 +42,11 @@ article .more { margin-top: 1.45rem; font-size: .98rem }
 figure { margin-block: 1.65rem }
 .shot { box-shadow: 0 0 0 1px var(--line), 0 5px 18px #15284712 }
 .pin { position: absolute; transform: translate(-50%, -50%); display: grid; place-items: center; width: 1.75em; height: 1.75em; font-size: clamp(.69rem, 1.2vw, .875rem); font-weight: 670; line-height: 1; color: white; background: #064ec2; border-radius: 50%; box-shadow: 0 0 0 2px white, 0 1px 6px #00143966 }
-.rate { top: 74%; left: 60% }
-.moved { top: 77.6%; left: 68% }
-.source { top: 21.4%; left: 75% }
-.worker { top: 42%; left: 64% }
+.settings-shot { max-width: 28rem }
+.rate { top: 27.4%; left: 56% }
+.moved { top: 30.5%; left: 65% }
+.source { top: 25%; left: 73% }
+.worker { top: 38.2%; left: 76% }
 figcaption { display: block; font-size: .95rem; margin-top: 1.15rem }
 figcaption ol { margin: .4rem 0 0 }
 figcaption li { margin: .2rem 0 }

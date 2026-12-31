@@ -24,19 +24,19 @@ On your Mac, **Save this setup** keeps a dated reference. Saving under the activ
 
 Try **Simulate → Miss a network check**, then **Retry sample check**. The previous time stays visible while the current path is missing. A retry supplies a new reading. [Watch the retry](media/fresh.gif).
 
-Check the [menu bar](media/menu-bar.png) with the main window closed. [Watch an adapter reconnect](media/menu.gif) or inspect the [refresh settings](media/settings.png). In live mode, local changes, wake and the timer can trigger checks. You request switch reports and Thunderbolt readings separately.
+Check the [menu bar](media/menu-bar.png) with the main window closed. [Watch an adapter reconnect](media/menu.gif) or inspect the [Appearance and refresh settings](media/settings.png). In live mode, local changes, wake and the timer can trigger checks. You request switch reports and Thunderbolt readings separately.
 
 [Automatic checks online](https://jpcc0.github.io/PortPilot/#monitor) · [Timing and expiry](monitoring.md) · [Hardware sources](live.md)
 
 ## Which Thunderbolt port should I use?
 
-Try [the interactive example](https://jpcc0.github.io/PortPilot/#thunderbolt) or run `./scripts/demo --thunderbolt`. The display has a 20 Gb/s link. Port 2 has the highest reported idle limit at 40 Gb/s. Port 3 has no reported limit.
+Try [the interactive example](https://jpcc0.github.io/PortPilot/#thunderbolt) or run `./scripts/demo --thunderbolt`. In the [simulated Mac](media/thunderbolt.png), the display has a 20 Gb/s link. Port 2 has the highest reported idle limit at 40 Gb/s. Port 3 has no reported limit.
 
-Choose **Show a tie**, then **Reset sample**. Choose **Find a port**, wait for the reading and click **Check again** to simulate connecting an SSD. Use **Name this port…** to label the socket. Sample labels stay in memory. [Identify a socket on your Mac](live.md#match-a-socket-to-a-port-number)
+Choose **Show a tie**, then **Reset sample**. Choose **Find a port**, wait for two matching initial readings and click **Check again** to simulate connecting an SSD. Use **Name this port…** to label the socket. Sample labels stay in memory. [Identify a socket on your Mac](live.md#match-a-socket-to-a-port-number)
 
 ## Follow the path
 
-In **Home Lab → Inventory**, search for **Web service**. Follow the reported placement to **Worker 2**, then the example link to **Pi 2**. Choose **Locate port 02**. The [inventory record](media/inventory.png) shows where the information came from. A user link and a reported assignment are separate observations.
+In **Home Lab → Inventory**, search for **Web service**. Select the [inventory record](media/inventory.png) and choose [**Trace to port**](media/trace.png) (⌘T). K3s reports placement on **Worker 2**. A user confirmed its link to **Pi 2**. The Lab controller independently reports **port 02**. Choose **Show port 02 on map** (⌘Return), then press Escape to return.
 
 The following diagrams use the **Desk dock** sample (`./scripts/demo`), which has a different switch layout.
 
@@ -62,4 +62,4 @@ Run `./scripts/demo`. In the **Desk dock** sample, click **Save baseline** at th
 
 On real equipment, eject mounted drives before moving cables. PortPilot runs no drive benchmark. Review a [PDF or JSON report](reports.md) before sharing. [Blackbox v1](portpilot-events.md) is a separate file you choose to save.
 
-Online help (pending publication) · [Ports](https://jpcc0.github.io/PortPilot/help/#ports) · [Changes](https://jpcc0.github.io/PortPilot/help/#changes) · [Trace a connection](https://jpcc0.github.io/PortPilot/help/#trace)
+Help · [Appearance](https://jpcc0.github.io/PortPilot/help/#appearance) · [Ports](https://jpcc0.github.io/PortPilot/help/#ports) · [Changes](https://jpcc0.github.io/PortPilot/help/#changes) · [Trace a connection](https://jpcc0.github.io/PortPilot/help/#trace)

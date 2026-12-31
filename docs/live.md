@@ -24,7 +24,7 @@ Open **Workspace → Thunderbolt** (⌥⌘9) to request a snapshot from **System
 | --- | --- |
 | Port 1 · 20 Gb/s link | The display has a 20 Gb/s link. This reading alone can’t tell you the port’s maximum. |
 | Port 2 · Up to 40 Gb/s | This is the highest reported limit among idle ports. All ports tied for the highest reported limit are highlighted. |
-| Port 3 · Speed unavailable | macOS reports no limit here. This port could be just as fast or faster. |
+| Port 3 · Limit unknown | macOS reports no limit here. This port could be just as fast or faster. |
 
 Choose **Show a tie** to see ports 2 and 3 share the top spot. **Reset sample** restores the original readings.
 
@@ -35,13 +35,13 @@ An idle port has no reported Thunderbolt connection. Check the socket for a USB 
 On some Macs, a [model hint](../Sources/ThunderboltGuide.swift) identifies which sockets support Thunderbolt. For example, the hint for an M4 Mac mini points to the three rear ports and identifies the two front ports as USB only. Hints also cover selected Mac Studio, iMac, MacBook Air and MacBook Pro models. Bus numbers alone don’t indicate left, right, front or back.
 
 1. Leave the socket you want to identify empty. Eject any mounted drives before disconnecting them.
-2. Choose **Find a port** and wait for the initial reading.
+2. Choose **Find a port** and wait for two matching initial readings. Leave all connections unchanged until **Connect one Thunderbolt device** appears.
 3. Plug one Thunderbolt device directly into that socket with a Thunderbolt cable. Leave the other connections alone and choose **Check again**. In the sample lab, this step simulates connecting an SSD.
 4. When exactly one port changes from idle to connected, choose **Name this port…**, enter a location such as **Rear center** and click **Save**. The app stores the label locally against the reported port and bus. Sample labels stay in memory.
 
 Use the pencil on a port’s row to edit or remove its label.
 
-If there’s no new link, check the device and cable, wait a moment and try **Check again**. If several connections change or the port list is incomplete, restart with **Find a port**. A failed or ambiguous check can’t assign a label.
+If there’s no new link, check the device and cable, wait a moment and try **Check again**. If several connections change or the port list is incomplete, leave the test socket empty and choose **Retry**. A failed or ambiguous check can’t assign a label.
 
 ## How hardware changes are observed
 

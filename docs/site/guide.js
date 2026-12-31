@@ -106,7 +106,7 @@ const field = filter.querySelector('input');
 const rows = [...document.querySelectorAll('#commands tbody tr')];
 function normalize(value) {
   return value.toLowerCase().replace(/command|cmd/g, '⌘').replace(/option|alt/g, '⌥')
-    .replace(/control|ctrl/g, '⌃').replace(/-/g, '−').replace(/[+\s]/g, '');
+    .replace(/control|ctrl/g, '⌃').replace(/shift/g, '⇧').replace(/-/g, '−').replace(/[+\s]/g, '');
 }
 const searchIndex = rows.map(row => [...row.cells].map(cell => normalize(cell.textContent)).join(' '));
 function filterShortcuts() {

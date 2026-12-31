@@ -5,9 +5,11 @@ Open **Inventory** to search Mac accessories and reports retained for the select
 ## Try a path in the sample lab
 
 1. Search for **Web service**. Select the pod to see its latest reported status and namespace.
-2. Select **Worker 2** under **Reported relationships**. This placement comes from the simulated cluster.
-3. Follow **Pi 2** under **Linked by you**. The lab includes an example association confirmed by a user. A cluster’s node name alone cannot identify this computer.
-4. Choose **Locate port 02** to see its position on the Lab switch. The switch report independently supplies that assignment. **Show in Topology** opens the selected record’s own source map.
+2. Choose [**Trace to port**](media/trace.png) (⌘T). Use the arrow keys to inspect each step and **Evidence details** to read the source and observation time.
+3. The simulated cluster places the pod on **Worker 2**. The lab includes a user-confirmed association to **Pi 2**. A cluster’s node name alone cannot identify this computer.
+4. The Lab controller independently reports **Lab switch · Port 02**. With that step selected, choose **Show port 02 on map** (⌘Return). Press Escape for **Back to trace**, then ⌘[ for **Back to record**.
+
+You can also follow **Reported relationships** and **Linked by you** from individual records. **Locate port 02** on Pi 2 opens Connection. If a trace stops, inspect the last supported step. A historical report, competing assignments or a missing link can leave the physical port unknown.
 
 ### What a relationship means
 

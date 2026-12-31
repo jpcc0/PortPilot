@@ -8,12 +8,19 @@ import os
 from pathlib import Path
 import posixpath
 import re
+import subprocess
 import sys
 from urllib.parse import unquote, urljoin, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
 LANDING = "docs/index.html"
+HELP = "docs/help/index.html"
+TASKS = {"install", "first-run", "ports", "changes", "trace", "troubleshooting",
+         "updates", "privacy", "appearance", "remove"}
+README_IDS = {"portpilot", "install-on-your-mac", "which-thunderbolt-port-should-i-use", "keep-readings-current",
+              "try-the-two-minute-lab", "use-real-equipment", "follow-the-path", "find-the-interruption",
+              "review-hardware-and-network-changes", "privacy-and-removal", "troubleshooting", "development"}
 PAGES_HOST = "jpcc0.github.io"
 PREFIX = "/PortPilot/"
 INSTALL = [
@@ -42,14 +49,20 @@ class Document(HTMLParser):
         self.links = deque()
         self.errors = []
         self.blocks = []
-        self.pre = self.style = self.login_flag = False
+        self.pre = self.style = False
+        self.articles = set()
+        self.login_opt_in = False
         self.code = None
 
     def handle_starttag(self, tag, attrs):
         attrs = {key: value or "" for key, value in attrs}
         line = self.getpos()[0]
-        if "id" in attrs:
-            name = attrs["id"]
+        if "id" in attrs or (tag == "a" and "name" in attrs):
+            name = attrs.get("id", attrs.get("name"))
+            if tag == "article":
+                self.articles.add(name)
+            if tag == "input" and name == "login":
+                self.login_opt_in = attrs.get("type") == "checkbox" and "checked" not in attrs
             if name in self.ids:
                 self.errors.append(f"{self.path}:{line}: duplicate id {name!r}")
             self.ids.add(name)
@@ -71,16 +84,13 @@ class Document(HTMLParser):
             self.pre = True
         if tag == "code" and self.pre:
             self.code = []
-        if tag == "span" and attrs.get("id") == "login-flag":
-            self.login_flag = True
         if tag == "style":
             self.style = True
 
     def handle_data(self, data):
         if self.code is not None:
             # Match the copy button's textContent. Spans and wbr add no whitespace.
-            if not (self.login_flag and data.strip() == "--login"):
-                self.code.append(data)
+            self.code.append(data)
         if self.style:
             self.links.extend(css_links(data, self.getpos()[0]))
 
@@ -90,8 +100,6 @@ class Document(HTMLParser):
             self.code = None
         if tag == "pre":
             self.pre = False
-        if tag == "span":
-            self.login_flag = False
         if tag == "style":
             self.style = False
 
@@ -165,16 +173,6 @@ def markdown(doc, text):
                         doc.links.append((number, refs[key]))
 
 
-def installation(doc):
-    for block in doc.blocks:
-        lines = [line.strip() for line in block.strip().splitlines()]
-        # The landing page copies the first pre code. Two recognizable lines
-        # identify the README block even when one command has changed.
-        if doc.path == LANDING or len(set(lines).intersection(INSTALL)) >= 2:
-            return lines
-    return []
-
-
 def resolve(source, link):
     """Map Pages routes and GitHub file links to checkout paths. Never fetch a URL."""
     if source.startswith("docs/") and not source.endswith(".md"):
@@ -231,17 +229,31 @@ def check():
             pending.append(doc)
         return documents[path]
 
-    for path in ("README.md", LANDING):
+    for path in ("README.md", LANDING, HELP):
         if path not in files:
             errors.append(f"missing {path} (check case)")
             continue
-        lines = installation(read(path))
+        doc = read(path)
+        # Compare the entire first code block, including any text inside the
+        # optional flag span. The default must also work without JavaScript.
+        lines = doc.blocks[0].splitlines() if doc.blocks else []
         if lines != INSTALL:
             errors.append(f"{path}: expected default installation commands {INSTALL!r}, found {lines!r}")
 
-    # Discover help pages as they land, including pages not yet linked from index.
+        required = TASKS if path == HELP else README_IDS if path == "README.md" else {"install", "lab", "shortcuts", "thunderbolt"}
+        for name in sorted(required - (doc.articles if path == HELP else doc.ids)):
+            errors.append(f"{path}: missing #{name}")
+        if path == LANDING and (not doc.login_opt_in or "login-flag" not in doc.ids):
+            errors.append(f"{path}: login must be an unchecked opt-in")
+
+    # A locally generated image can exist on disk yet never reach Pages.
+    # Standalone exported copies of the guide have no Git index.
+    if (ROOT / ".git").exists():
+        tracked = set(subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0"))
+    else:
+        tracked = files
     for path in sorted(files):
-        if path.startswith("docs/") and path.endswith(".html"):
+        if path == "CHECKLIST.md" or (path.startswith("docs/") and path.endswith((".html", ".md"))):
             read(path)
     count = 0
     while pending:
@@ -259,6 +271,8 @@ def check():
                     target += "/index.html"
                 if target not in files:
                     raise ValueError(f"missing {target!r} (check case)")
+                if target.startswith("docs/") and target not in tracked:
+                    raise ValueError(f"untracked {target!r}")
                 if target.endswith((".html", ".svg", ".md", ".css")):
                     other = read(target)
                     if fragment and fragment not in other.ids:
@@ -276,7 +290,7 @@ def check():
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
-    print(f"Verified {count} local guide references in {len(documents)} files and the default installation commands")
+    print(f"Verified {count} local guide references in {len(documents)} files and {len(TASKS)} Help tasks, with matching install commands on all three surfaces")
     return 0
 
 

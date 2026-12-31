@@ -17,7 +17,13 @@ jobs:
         with:
           persist-credentials: false
       - run: ./scripts/check-guide
+      - name: Check static guide scripts
+        run: |
+          node --check docs/site/common.js
+          node --check docs/site/guide.js
+          node --check docs/help/help.js
       - run: ./scripts/test
+      - run: ./scripts/install-test
       - run: ./scripts/upgrade-test
       - run: ./scripts/media --check
       - run: ./scripts/build release

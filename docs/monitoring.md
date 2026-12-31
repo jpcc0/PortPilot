@@ -10,7 +10,7 @@ When macOS marks an opening as a login launch, PortPilot starts in the menu bar.
 
 ## Read the status
 
-Click the status at the bottom of the sidebar for the last successful observation from each source. The menu shows the earlier of the two local checks so a newer network reading never hides an older hardware check.
+Click the status at the bottom of the sidebar for the last successful observation from each source. The menu bar shows the default route’s network observation time. **Device check missed** flags a separate hardware failure. The menu can show **Historical** for a previous finding even if the current route matches the reference.
 
 | Status | What to do |
 | --- | --- |

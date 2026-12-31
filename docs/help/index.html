@@ -75,7 +75,7 @@
     <main id="articles" tabindex="-1">
       <article id="install" tabindex="-1" data-terms="install setup download terminal git command line tools requirements">
         <h2>Install from source</h2>
-        <p>PortPilot 1.5.0 runs on <strong>Apple silicon with macOS 13 or later</strong>. Open Terminal. If you need Apple’s Command Line Tools, run <code class="command">xcode-select --install</code> and wait for the installer to finish.</p>
+        <p>PortPilot 1.5.0 runs on <strong>Apple silicon with macOS 13 or later</strong>. Open Terminal. If you need Apple’s Command Line Tools, run <code class="command">xcode-select --install</code> separately. Apple may require administrator approval. Wait for the installer to finish before continuing.</p>
         <p>For a new installation, run these three lines in Terminal.</p>
         <div class="terminal">
           <div>Terminal <button class="copy" hidden>Copy commands</button></div>
@@ -83,7 +83,7 @@
 cd PortPilot
 ./scripts/setup --install</code></pre>
         </div>
-        <p>Setup builds and verifies the app locally, installs it at <code>~/Applications/PortPilot.app</code> and opens <strong>Connection</strong>. Login startup is off by default. Next time, search for PortPilot in Spotlight.</p>
+        <p>Setup builds and verifies the app locally, installs it at <code>~/Applications/PortPilot.app</code> and opens <strong>Connection</strong>. Login startup is off by default. To request it at first install, use <code>./scripts/setup --install --login</code> for the last line. Next time, search for PortPilot in Spotlight.</p>
         <p><strong>Already have the folder?</strong> Skip the clone. From your checkout, run <code>./scripts/setup --install</code> once. If the app already exists, follow the <a href="#updates">upgrade steps</a>. If it <a href="#wont-open">won’t open</a>, check the Terminal message first.</p>
         <a class="more" href="#first-run">Save your first setup →</a>
       </article>
@@ -91,35 +91,49 @@ cd PortPilot
       <article id="first-run" tabindex="-1" data-terms="first launch start connection setup save baseline spotlight menu bar default route">
         <h2>Save your first setup</h2>
         <ol>
-          <li>In <strong>Connection</strong>, check the interface and local address. <strong>Using</strong> marks the primary interface. <strong>Inspecting</strong> means you selected another one.</li>
+          <li>In <strong>Connection</strong>, check the interface and local address. <strong>Default route</strong> shows where traffic normally goes. <strong>Inspecting</strong> shows the interface you’re viewing. The menu bar follows the default even when you inspect a different interface.</li>
           <li>While the setup works, choose <strong>Save this setup</strong> (⌘S), name the environment and choose <strong>Save</strong>. You can now compare the dated <strong>Saved</strong> reference with <strong>Current</strong>.</li>
         </ol>
         <p><strong>No reading yet?</strong> Wait for the first local check. If you see <strong>Check missed</strong>, <a href="#troubleshooting">retry the check</a> before saving.</p>
+        <p>Press <strong>⇧⌘P</strong> for <strong>Go to…</strong>. Try “fast port” or “appearance”. Use the arrow keys to select, Return to open or Escape to cancel.</p>
         <p>To practice without changing live history, choose <strong>Workspace → Try sample lab</strong>. The lab uses simulated readings in memory and skips controller and Keychain access. Choose <strong>Use this Mac</strong> to resume live monitoring.</p>
         <section id="login" tabindex="-1" data-terms="login startup sign in start automatically login items">
           <h3>Open PortPilot at login</h3>
           <p>In the installed app, choose <strong>PortPilot → Settings… → Open PortPilot at login</strong>. Look for the port icon in the menu bar after you sign in. Closing the window leaves monitoring on.</p>
-          <p>If you see <strong>Approval required</strong>, use <strong>Login Items…</strong> to approve the request in System Settings. If the switch is unavailable, leave the lab and open the installed copy. Sample settings are read-only.</p>
+          <p>If you see <strong>Approval required</strong>, use <strong>Login Items…</strong> to approve the request in System Settings. If the switch is unavailable, leave the lab and open the installed copy. The sample keeps login and monitoring controls read-only.</p>
         </section>
         <a class="more" href="#changes">Compare a saved setup with today’s readings →</a>
       </article>
 
       <article id="appearance" tabindex="-1" data-terms="appearance settings liquid glass solid color dark light theme accessibility transparency contrast motion defaults">
         <h2>Change appearance</h2>
-        <p>Open <strong>Settings → Appearance</strong>. Under <strong>Material</strong>, choose Liquid Glass for translucent surfaces or Solid for opaque ones. Under <strong>Color</strong>, choose System to follow your Mac, or select Light or Dark. To restore the default look, choose Liquid Glass and System.</p>
-        <p><strong>Still seeing a solid background?</strong> Reduce Transparency or Increase Contrast can favor solid surfaces. Reduce Motion limits animation. An older macOS or a build made with an older SDK can use a solid fallback. If Appearance is missing, check your version. The 1.5.0 source build predates these controls.</p>
+        <p>Open <strong>PortPilot → Settings…</strong> (⌘,). Under <strong>Appearance</strong>, choose a <strong>Material</strong> for controls and selections. Choose <strong>Liquid Glass</strong> for translucent navigation or <strong>Solid</strong> for opaque backgrounds. Reports and maps keep a plain background.</p>
+        <p>Under <strong>Color</strong>, choose <strong>System</strong> to follow your Mac, or <strong>Light</strong> or <strong>Dark</strong>. Changes apply immediately across windows and the menu bar popover. Try the preview arrows without leaving your workspace. <strong>Restore defaults</strong> returns to Liquid Glass and System.</p>
+        <figure class="settings-shot">
+          <a class="shot" href="../media/settings.png" data-title="Settings · Simulated preview">
+            <img src="../media/settings.png" width="1060" height="1264" loading="lazy" alt="Settings showing Liquid Glass, System, Restore defaults and the older SDK explanation.">
+          </a>
+          <figcaption>Sample changes stay in memory. In live mode your choices persist when you quit and reopen PortPilot.</figcaption>
+        </figure>
+        <p><strong>Why does it look different?</strong> Native Liquid Glass requires macOS 26 or later and a compatible SwiftUI SDK at build time. Earlier systems or SDKs use standard macOS material. Reduce Transparency or Increase Contrast makes the backgrounds solid. Reduce Motion limits animation. These fallbacks preserve your choices.</p>
         <a class="more" href="#updates">Check your source build →</a>
       </article>
 
       <article id="ports" tabindex="-1" data-terms="ssd drive thunderbolt usb4 fastest port match socket labels cable up to">
         <h2>Choose a Thunderbolt port for an SSD</h2>
-        <p>Open <strong>Workspace → Thunderbolt</strong> (⌥⌘9). Look for <strong>Highest reported idle limit</strong>. In the <a href="../#thunderbolt">simulated comparison</a>, the center port reports up to 40 Gb/s. A display connected at 20 Gb/s only tells you its current link speed. Actual file transfers also depend on the drive, cable and workload.</p>
+        <p>Open <strong>Workspace → Thunderbolt</strong> (⌥⌘9). Look for <strong>Highest reported</strong> beside an idle port. In the <a href="../#thunderbolt">simulated comparison</a>, the center port reports up to 40 Gb/s. A display connected at 20 Gb/s only tells you its current link speed. Actual file transfers also depend on the drive, cable and workload.</p>
         <ol>
           <li>Check that the socket is empty. A USB accessory can occupy an idle Thunderbolt port. Eject mounted drives before unplugging them.</li>
-          <li>Choose <strong>Find a port</strong> and wait for the first reading. Connect one Thunderbolt device directly to the Mac, then choose <strong>Check again</strong>.</li>
-          <li>When exactly one new connection matches, choose <strong>Name this port…</strong>, enter a distinct label and choose <strong>Save</strong>. The label stays on this Mac.</li>
+          <li>Choose <strong>Find a port</strong> and wait for two matching initial readings. When prompted, connect one Thunderbolt device directly to the Mac without moving anything else, then choose <strong>Check again</strong>.</li>
+          <li>If the only change was the device you connected, choose <strong>Name this port…</strong>, enter a distinct label and choose <strong>Save</strong>. The label stays on this Mac.</li>
         </ol>
-        <p><strong>No match?</strong> Try a Thunderbolt device and cable. A USB-only device won’t work. For missing limits, check <strong>System Information → Thunderbolt/USB4</strong>. An unranked port might be just as fast. The comparison covers the Mac’s own ports and refreshes on demand.</p>
+        <figure>
+          <a class="shot" href="../media/thunderbolt.png" data-title="Thunderbolt · Simulated Mac">
+            <img src="../media/thunderbolt.png" width="2280" height="1470" loading="lazy" alt="Rear left is connected at 20 Gb/s, Rear center is idle at up to 40 Gb/s and Rear right has no reported limit.">
+          </a>
+          <figcaption>In the sample, choose <strong>Show a tie</strong> to highlight both fastest reported idle ports. <strong>Reset sample</strong> restores the unknown limit.</figcaption>
+        </figure>
+        <p><strong>No match?</strong> If connections changed together, leave the test socket empty and choose <strong>Retry</strong>. Choose <strong>Cancel</strong> if unsure. Try a Thunderbolt device and cable. A USB-only device won’t work. For missing limits, check <strong>System Information → Thunderbolt/USB4</strong>. An unranked port might be just as fast. The comparison covers the Mac’s own ports and refreshes on demand.</p>
         <a class="more" href="../#devices">Inspect the devices on your dock →</a>
       </article>
 
@@ -139,28 +153,28 @@ cd PortPilot
             </ol>
           </figcaption>
         </figure>
-        <p>These readings can’t identify the cause. Change one thing, such as the Ethernet cable, then choose <strong>Check again</strong>. In the lab, choose <strong>Simulate fix → Check again</strong>. Look for <strong>Recovered</strong>, 1 Gb/s and port 07.</p>
+        <p>These readings can’t identify the cause. Change one thing, such as the Ethernet cable, then choose <strong>Check again</strong>. In the lab, choose <strong>Check again</strong> for <strong>Still changed</strong>. Choose <strong>Simulate fix</strong>, then <strong>Check again</strong> to verify the result. Look for <strong>Recovered</strong>, 1 Gb/s and port 07.</p>
         <p><strong>Unverified?</strong> Check the environment and <strong>Saved versions</strong>. A fresh local rate alone can’t verify a switch port. <a href="#sources">Read the same source again</a> for current port evidence.</p>
         <a class="more" href="../#replay">Check measured traffic in Activity →</a>
       </article>
 
       <article id="trace" tabindex="-1" data-terms="web service worker 2 pi 2 port 02 inventory trace topology k3s kubernetes pod lab">
         <h2>Trace a service to a port</h2>
-        <p>Choose <strong>Workspace → Try sample lab</strong> and select <strong>Home Lab</strong>. In <strong>Inventory</strong>, search for <strong>Web service</strong> and select the pod.</p>
+        <p>Choose <strong>Workspace → Try sample lab</strong> and select <strong>Home Lab</strong>. In <strong>Inventory</strong>, search for <strong>Web service</strong> and select the pod. Choose <strong>Trace to port</strong> (⌘T). Use the arrow keys to inspect dated steps and open <strong>Evidence details</strong>.</p>
         <figure>
-          <a class="shot" href="../media/inventory.png" data-title="Inventory · Simulated Web service">
-            <img src="../media/inventory.png" width="2280" height="1470" loading="lazy" alt="Sample Web service record in Inventory with the K3s source, observation time and Worker 2 under Reported relationships.">
+          <a class="shot" href="../media/trace.png" data-title="Trace to port · Simulated Web service">
+            <img src="../media/trace.png" width="2280" height="1470" loading="lazy" alt="Trace from Web service through Worker 2 and the confirmed link to Pi 2, ending at Lab switch port 02.">
             <span class="pin source" aria-hidden="true">1</span><span class="pin worker" aria-hidden="true">2</span>
           </a>
           <figcaption>
             <strong>Simulated Inventory · Web service</strong>
             <ol>
-              <li>Check the source and time of the K3s report.</li>
-              <li>Select <strong>Worker 2</strong> under <strong>Reported relationships</strong> to follow the pod’s placement.</li>
+              <li>K3s places Web service on <strong>Worker 2</strong>. A user confirmed the link from that node to <strong>Pi 2</strong>.</li>
+              <li>The Lab controller independently reports <strong>Pi 2 on port 02</strong>. A node name alone can’t identify a physical port.</li>
             </ol>
           </figcaption>
         </figure>
-        <p>On Worker 2, follow <strong>Pi 2</strong> under <strong>Linked by you</strong>. The lab includes a user-confirmed association. A node name alone can’t identify the computer. Choose <strong>Locate port 02</strong> on Pi 2. Connection highlights the port reported independently by the Lab switch.</p>
+        <p>Select the last step and choose <strong>Show port 02 on map</strong> (⌘Return). Press Escape to return to the trace, then ⌘[ for <strong>Back to record</strong>. A missing association, stale reading or conflicting report stops the trace.</p>
         <p><strong>Can’t locate the port?</strong> Return to Home Lab and check for a <strong>Current report</strong>. <strong>History</strong> can show an older observation, which tells you where the device was seen at that time.</p>
         <a class="more" href="#no-port">Find out why a switch port is unknown →</a>
       </article>
@@ -205,7 +219,7 @@ cd PortPilot
           <li><strong>Installed from source?</strong> Run <code>./scripts/setup --upgrade</code> to replace an older local build in <code>~/Applications/PortPilot.app</code>.</li>
           <li><strong>Running from the checkout?</strong> Run <code>./scripts/setup</code> to rebuild and open the temporary copy. It can’t register for login.</li>
         </ul>
-        <p>The app opens after a successful update. Check the version again. If setup refuses the upgrade, check that the app has quit and the new build number is higher. A Developer ID copy needs its publisher’s update.</p>
+        <p>The app opens after a successful update. Check the version again. If setup refuses the upgrade, check that the app has quit, the version is the same or newer and the new build number is higher. A change to source alone may leave the build number unchanged. A Developer ID copy needs its publisher’s update.</p>
         <a class="more" href="https://github.com/jpcc0/PortPilot/blob/main/docs/build.md#upgrade-a-local-installation">Review upgrade checks and rollback →</a>
       </article>
 
