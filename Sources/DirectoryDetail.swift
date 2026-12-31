@@ -5,19 +5,24 @@ struct DirectoryDetail: View {
     @ObservedObject var network: NetworkReview
     let index: DirectoryIndex
     let entry: DirectoryEntry
+    let ready: Bool
+    @Binding var preview: PortTrace.Target?
     let follow: (String) -> Void
     let changed: () -> Void
     @State private var chosen: UUID?
     @State private var edit = false
     @State private var linking = false
     @State private var approval = false
+    @State private var traceReading: UUID?
+    @FocusState private var traceFocus: Bool
 
     private var context: ReviewContext { app.book.context ?? ReviewContext(sessionID: network.sessionID) }
     private var observation: DirectoryObservation {
         entry.observations.first { $0.id == chosen } ?? entry.selected
     }
     private var live: Bool {
-        entry.current && observation.id == entry.selected.id && network.sessionID == entry.reading.sessionID
+        ready && entry.current && observation.id == entry.selected.id && network.sessionID == entry.reading.sessionID
+            && network.environmentID == entry.reading.environmentID
             && !entry.reading.map.isOld(at: network.clock) && !network.stale
     }
     private var canDisplay: Bool {
@@ -27,6 +32,29 @@ struct DirectoryDetail: View {
     private var links: [DirectoryEntry] { index.linked(to: entry.id, in: context) }
 
     var body: some View {
+        if let traceReading {
+            if !ready {
+                ProgressView("Checking observations…")
+            } else if let path = index.trace(from: entry.id, reading: traceReading,
+                                             link: network.stale ? nil : network.selected, now: network.clock) {
+                TracePanel(app: app, network: network, path: path, back: endTrace, preview: $preview)
+            } else {
+                VStack(spacing: 12) {
+                    Text("The selected reading is no longer in Inventory.")
+                    Button("Back to record", action: endTrace).keyboardShortcut("[")
+                }
+            }
+        } else {
+            record
+        }
+    }
+
+    private func endTrace() {
+        traceReading = nil
+        DispatchQueue.main.async { traceFocus = true }
+    }
+
+    private var record: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 header
@@ -84,19 +112,30 @@ struct DirectoryDetail: View {
                         .font(.callout).foregroundColor(.secondary)
                 }
             }
-            if canDisplay {
-                HStack {
-                    if let socket = entry.socket {
-                        Button("Locate port " + socket.name) { show(port: true) }
-                            .buttonStyle(.borderedProminent).tint(.blue).lineLimit(1)
-                    }
-                    Button("Show in Topology") { show(port: false) }
+            HStack {
+                if canDisplay, let socket = entry.socket {
+                    Button("Locate port " + socket.name) { show(port: true) }
+                        .buttonStyle(.borderedProminent).lineLimit(1)
+                    traceButton
+                } else if !AtlasGraph.Role(observation.station.role).isSwitch {
+                    traceButton.buttonStyle(.borderedProminent)
                 }
+            }
+            if canDisplay {
+                Button("Show in Topology") { show(port: false) }.buttonStyle(.link)
             } else if live {
                 Text("Select " + entry.reading.map.interface + " with the original address to open this map.")
                     .font(.callout).foregroundColor(.secondary)
             }
         }
+    }
+
+    private var traceButton: some View {
+        Button { traceReading = observation.id } label: {
+            Label("Trace to port", systemImage: "point.3.connected.trianglepath.dotted")
+        }.disabled(!ready).focused($traceFocus).keyboardShortcut("t")
+            .help("Inspect placement, confirmed links and switch evidence (⌘T)")
+            .accessibilityLabel("Trace " + entry.name + " to port")
     }
 
     private var history: some View {

@@ -163,5 +163,62 @@ func testAtlas() throws {
     precondition(["n2", "n3", "n4"].allSatisfy { loose.visible.contains($0) })
     checkGeometry(loose)
     checkGeometry(AtlasLayout(tailnet, focus: "n20", query: "Device 20"))
+    testTraceMaps()
     print("PASS physical and logical topology, path evidence, folded branches, 512 stations and SVG privacy")
+}
+
+private func testTraceMaps() {
+    let link = SampleNetwork.link(false)
+    var map = SampleNetwork.map(false)
+    func trace(_ map: PortMap, _ station: String) -> PortTrace {
+        var state = ReviewContext()
+        state.retain(map)
+        let reading = state.sources[0]
+        let key = DirectoryIndex.deviceKey(reading, map.node(station)!)
+        let index = DirectoryIndex(context: state, now: reading.date)
+        return index.trace(from: key, reading: reading.id, link: link, now: reading.date)!
+    }
+    let vm = trace(map, "vm1")
+    precondition(vm.steps.map(\.observation.station.id) == ["vm1", "proxmox", "core"])
+    let physical = vm.target(for: vm.steps.last!)!
+    precondition(!physical.logical && physical.focus == "proxmox")
+    let board = AtlasGraph(link: link, records: [], map: physical.reading.map, logical: physical.logical)
+    let selected = AtlasLayout(board, focus: physical.focus)
+    precondition(selected.selection == "proxmox" && selected.path.suffix(2) == ["core", "proxmox"])
+    precondition(selected.caption(board.nodes[physical.focus]!).contains("Port 02"))
+    let logical = vm.target(for: vm.steps.first!)!
+    let guest = AtlasGraph(link: link, records: [], map: logical.reading.map, logical: logical.logical)
+    let filtered = AtlasLayout(guest, focus: logical.focus, closed: ["core"], query: "Build VM")
+    precondition(filtered.selection == "vm1" && filtered.pathLabel == "Logical path")
+    precondition(!String(decoding: filtered.svg(), as: UTF8.self).contains("Build VM"))
+    // A detached group can report its own access port without proving a
+    // route back to the Mac or supporting Connection's Locate action.
+    map.links.removeAll { $0.a == "mac" || $0.b == "mac" }
+    let detached = trace(map, "vm1")
+    precondition(detached.port?.canLocate == false && detached.port?.socket == vm.port?.socket)
+    let forest = AtlasLayout(AtlasGraph(link: link, records: [], map: map), focus: physical.focus)
+    precondition(forest.selection == physical.focus && forest.path.isEmpty)
+
+    map.links = [.init(a: "vm1", portA: "Guest", b: "proxmox", portB: "Host", evidence: "logical")]
+    let last = trace(map, "vm1")
+    precondition(last.steps.count == 2 && last.stop == .missingAssociation)
+    map.links.append(.init(a: "vm1", portA: "Guest", b: "k8s", portB: "Host", evidence: "logical"))
+    precondition(trace(map, "vm1").stop == .multipleHosts)
+    map.links.reverse()
+    precondition(trace(map, "vm1").stop == .multipleHosts)
+    map.links = [.init(a: "vm1", portA: "Via", b: "nas", portB: "Parent", evidence: "logical")]
+    precondition(trace(map, "vm1").stop == .missingPlacement)
+    map.links = []
+    for i in 0..<12 {
+        map.nodes.append(.init(id: "guest\(i)", name: "Guest", role: "vm"))
+        if i > 0 {
+            map.links.append(.init(a: "guest\(i - 1)", portA: "Guest", b: "guest\(i)", portB: "Host", evidence: "logical"))
+        }
+    }
+    let deep = trace(map, "guest0")
+    precondition(deep.stop == .limit && deep.port == nil)
+    map.links.append(.init(a: "guest11", portA: "Guest", b: "guest9", portB: "Host", evidence: "logical"))
+    let cycle = trace(map, "guest9")
+    precondition(cycle.stop == .cycle && cycle.steps.count == 3 && Set(cycle.steps.map(\.id)).count == 3)
+    print("PASS trace map focus, independent layers, disconnected port, ambiguous placements, depth limit and cycles")
 }
