@@ -7,10 +7,23 @@ struct Readiness: Identifiable {
     let result: Result
     let reason: String
 
+    static func route(_ routes: [LinkState], requireGigabit: Bool) -> (Result, String) {
+        guard routes.count == 1, let primary = routes.first else {
+            return (.unknown, routes.isEmpty ? "No current default route" : "Default routes use different interfaces")
+        }
+        if !requireGigabit {
+            return (primary.kind == "Ethernet" ? .passed : .changed, "Default route · " + primary.id + " · " + primary.kind)
+        }
+        let speed = LinkSpeed.mbps(primary.media)
+        guard primary.kind == "Ethernet", speed > 0 else {
+            return (.unknown, "No negotiated Ethernet rate on the default route")
+        }
+        return (speed >= 1000 ? .passed : .changed, "Negotiated " + primary.media + " on " + primary.id)
+    }
+
     init(_ rule: Requirement, app: Pilot, index: DirectoryIndex?) {
         requirement = rule
         let net = app.network
-        let primary = net.stale ? nil : net.rows.first { $0.primary }
         let context = app.book.context
         let records = app.journal.live
         switch rule.kind {
@@ -25,16 +38,8 @@ struct Readiness: Identifiable {
             guard !matches.isEmpty else { result = .changed; reason = "No matching USB hub observed"; return }
             result = matches.contains(where: { $0.review }) ? .unknown : .passed
             reason = matches.map(\.name).joined(separator: ", ")
-        case .wired:
-            guard let primary else { result = .unknown; reason = "No primary interface reported"; return }
-            result = primary.kind == "Ethernet" ? .passed : .changed
-            reason = primary.id + " · " + primary.kind
-        case .speed:
-            guard let primary, primary.kind == "Ethernet", LinkSpeed.mbps(primary.media) > 0 else {
-                reason = "No negotiated Ethernet rate on the default route"; result = .unknown; return
-            }
-            result = LinkSpeed.mbps(primary.media) >= 1000 ? .passed : .changed
-            reason = "Negotiated " + primary.media + " on " + primary.id
+        case .wired, .speed:
+            (result, reason) = Self.route(net.stale ? [] : net.rows.filter(\.primary), requireGigabit: rule.kind == .speed)
         case .nodes:
             let reports = context?.currentReadings.filter { reading in
                 !reading.map.isOld(at: net.clock) && (rule.device == nil || reading.scope == rule.device) &&
@@ -54,7 +59,10 @@ struct Readiness: Identifiable {
             reason = "\(count) Ready · \(unready) not ready · " + (map.provider ?? "Cluster")
         case .device:
             if let device = records.first(where: { DirectoryIndex.hardwareKey($0.id) == rule.device }) {
-                result = app.problem == nil && !app.loading && !device.review ? .passed : .unknown
+                guard app.problem == nil && !app.loading else {
+                    result = .unknown; reason = "Waiting for a hardware reading"; return
+                }
+                result = device.review ? .unknown : .passed
                 reason = device.name + " · USB"
             } else if let entry = index?.entries.first(where: { $0.id == rule.device }), entry.current, !entry.ambiguous {
                 switch entry.station.availability?.lowercased() {
@@ -99,6 +107,7 @@ struct ReadinessView: View {
         let items = app.readiness
         let needed = items.filter { !$0.requirement.optional }
         let passed = needed.filter { $0.result == .passed }.count
+        let unknown = needed.filter { $0.result == .unknown }.count
         return VStack(alignment: .leading, spacing: 9) {
             Divider()
             HStack {
@@ -108,10 +117,11 @@ struct ReadinessView: View {
                     Text("Readiness").font(.headline)
                     if !needed.isEmpty {
                         Text("\(passed) of \(needed.count) required checks passed").foregroundColor(.secondary)
+                        if unknown > 0 { Text("\(unknown) unverified").foregroundColor(amber) }
                     }
                 }
                 Spacer()
-                Menu("Add check") {
+                Menu {
                     ForEach([Requirement.Kind.dock, .wired, .speed], id: \.self) { kind in
                         Button(kind.rawValue) { add(Requirement(kind: kind)) }
                             .disabled(items.contains { $0.requirement.kind == kind })
@@ -132,7 +142,9 @@ struct ReadinessView: View {
                         }
                     }
                     Button("Choose from inventory…") { app.go(.directory) }
-                }.fixedSize()
+                } label: {
+                    Label("Add check", systemImage: "plus.circle")
+                }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Add check")
             }
             if expanded {
                 if items.isEmpty { Text("Add a condition or mark a device required from Inventory.").foregroundColor(.secondary) }
@@ -148,7 +160,8 @@ struct ReadinessView: View {
                                 Text(rule.label ?? rule.kind.rawValue).foregroundColor(.blue)
                                 Text(check.reason).font(.callout).foregroundColor(.secondary)
                             }.fixedSize(horizontal: false, vertical: true)
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).accessibilityLabel("Inspect " + (rule.label ?? rule.kind.rawValue))
+                            .accessibilityValue(check.result.rawValue + ", " + check.reason)
                         Spacer()
                         Text(rule.optional ? "Optional" : "Required").foregroundColor(.secondary)
                         Menu {
@@ -175,7 +188,8 @@ struct ReadinessView: View {
         switch rule.kind {
         case .dock: app.navigate(app.journal.live.first { $0.device.kinds.contains(.hub) }?.id)
         case .speed, .wired:
-            if let selected = net.rows.first(where: { $0.primary }) { net.select(selected.id) }
+            let routes = net.rows.filter(\.primary)
+            if !net.stale, routes.count == 1 { net.select(routes[0].id) }
             app.openPage(.overview)
         case .device:
             if let device = app.journal.records.first(where: { DirectoryIndex.hardwareKey($0.id) == rule.device }) {

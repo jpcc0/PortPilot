@@ -14,6 +14,10 @@ struct PortFace {
         }
         var speed: String? { info?.speed ?? edges.first?.speed }
         var vlan: String? { info?.vlan ?? edges.first?.vlan }
+        var spokenName: String {
+            ["Port " + id, title, info?.state, speed, vlan.map { "VLAN " + $0 }]
+                .compactMap { $0 }.joined(separator: ", ")
+        }
         var up: Bool {
             if let state = info?.state?.lowercased() { return ["active","connected","up","online","enabled and connected"].contains(state) }
             return !edges.isEmpty
@@ -25,7 +29,7 @@ struct PortFace {
     let jacks: [Jack]
     let grid: Bool
     init?(_ snapshot: NetworkSnapshot, focus: String = "mac") {
-        guard let report = snapshot.infrastructure, !report.isOld(at: snapshot.date),
+        guard let report = snapshot.infrastructure, report.matches(snapshot.link), !report.isOld(at: snapshot.date),
               let socket = report.reportedSwitch else { return nil }
         let peers = report.links(at: focus).filter { $0.reported && $0.trunk != true && $0.aggregate != true }
         let peer = peers.count == 1 ? peers[0].neighbor(of: focus) : nil
@@ -63,37 +67,54 @@ extension Pilot {
 
     // An explicit local refresh may be paired with an independently re-read
     // report. That report must be later than the finding it actually resolved.
-    func checked(_ state: NetworkSnapshot, against base: NetworkSnapshot, began: Date) -> CheckOutcome {
+    func checked(_ state: NetworkSnapshot, against base: NetworkSnapshot, began: Date,
+                 previous: NetworkSnapshot? = nil) -> CheckOutcome {
         guard state.link.id == base.link.id, state.environmentID == base.environmentID,
-              let observed = state.linkDate, observed >= began else { return .unverified }
-        let relevant = book.events.filter { $0.referenceID == base.id && $0.sessionID == state.sessionID && $0.outcome == nil }
-        func supplied(_ time: Date?, _ type: String) -> Bool {
+              let observed = state.linkDate, observed >= began, observed > (previous?.linkDate ?? .distantPast)
+        else { return .unverified }
+        let relevant = book.events.filter {
+            $0.referenceID == base.id && $0.sessionID == state.sessionID && $0.environmentID == state.environmentID &&
+            $0.interfaceID == state.link.id && $0.outcome == nil
+        }
+        let changed = state.changes(from: base)
+        let latestFinding = relevant.last { $0.restoredID == nil }
+        func supplied(_ time: Date?, since last: Date?, _ type: NetworkSnapshot.Change.Source) -> Bool {
             guard let time else { return false }
-            if time >= began { return true }
+            if time >= began && time > (last ?? .distantPast) { return true }
+            // A restoration from an earlier incident cannot stand in for a
+            // fresh report of a new change, even on the same controller.
+            guard !changed.contains(where: { $0.source == type }) else { return false }
             return relevant.contains { event in
                 guard let id = event.restoredID, let restored = event.sourceDate, restored <= time,
+                      restored > (latestFinding?.sourceDate ?? latestFinding?.date ?? .distantPast),
                       let original = book.events.last(where: { $0.id == id }),
+                      original.referenceID == base.id, original.interfaceID == state.link.id,
                       restored > (original.sourceDate ?? original.date) else { return false }
                 switch type {
-                case "LLDP": return event.field == "LLDP neighbor"
-                case "Bonjour": return original.evidence.hasPrefix("Bonjour")
-                default: return event.sourceScope != nil && event.sourceScope == state.infrastructure?.scope
+                case .local: return false
+                case .lldp: return event.field == "LLDP neighbor"
+                case .bonjour: return original.evidence.hasPrefix("Bonjour")
+                case .report:
+                    guard let earlier = base.infrastructure, let current = state.infrastructure else { return false }
+                    return current.sharesScope(with: earlier) && event.sourceScope == current.scope &&
+                        event.sourceScope == original.sourceScope
                 }
             }
         }
-        let changed = state.changes(from: base)
+        let lldp = supplied(state.neighborDate, since: previous?.neighborDate, .lldp)
+        let services = supplied(state.servicesDate, since: previous?.servicesDate, .bonjour)
+        let report = supplied(state.infrastructure?.date, since: previous?.infrastructure?.date, .report)
         for change in changed {
-            switch change.origin(state) {
-            case "macOS": return .changed
-            case "LLDP": if supplied(state.neighborDate, "LLDP") { return .changed }
-            case "Bonjour": if supplied(state.servicesDate, "Bonjour") { return .changed }
-            default: if supplied(state.infrastructure?.date, "Controller") { return .changed }
+            switch change.source {
+            case .local: return .changed
+            case .lldp: if lldp { return .changed }
+            case .bonjour: if services { return .changed }
+            case .report: if report { return .changed }
             }
         }
         guard changed.isEmpty, state.unavailable(from: base).isEmpty,
-              base.infrastructure == nil || supplied(state.infrastructure?.date, "Controller"),
-              base.neighbor == nil || supplied(state.neighborDate, "LLDP"),
-              base.services == nil || supplied(state.servicesDate, "Bonjour") else { return .unverified }
+              base.infrastructure == nil || report, base.neighbor == nil || lldp,
+              base.services == nil || services else { return .unverified }
         return relevant.last?.restoredID != nil ? .recovered : .matching
     }
 
@@ -102,25 +123,31 @@ extension Pilot {
         guard !network.busy else { return }
         savedView = false
         checkStatus = nil
-        let expected = network.baseline
-        let began = network.clock
-        let verify = { [weak self] in
-            guard let self, expected?.id == self.network.baseline?.id else { return }
-            var outcome = CheckOutcome.unverified
-            if let state = self.network.current, let base = self.referenceFor(state) {
-                outcome = self.checked(state, against: base, began: began)
-            }
-            self.book.recordCheck(outcome.rawValue, at: self.bookTime, reference: expected?.id,
-                                  interface: expected?.link.id ?? self.network.selection)
-            self.checkStatus = self.book.events.last?.outcome ?? .unverified
-            self.persistBook()
-        }
+        let verify = connectionCheck()
         if demo {
             network.simulate(network.scenario)
             verify()
         } else {
             network.afterRefresh = verify
             refresh()
+        }
+    }
+
+    func connectionCheck() -> () -> Void {
+        let expected = ConnectionSelection(self)
+        let previous = network.current
+        let began = network.clock
+        return { [weak self] in
+            guard let self, expected == ConnectionSelection(self) else { return }
+            var outcome = CheckOutcome.unverified
+            var reference: UUID?
+            if let state = self.network.current, let base = self.referenceFor(state) {
+                reference = base.id
+                outcome = self.checked(state, against: base, began: began, previous: previous)
+            }
+            self.book.recordCheck(outcome.rawValue, at: self.bookTime, reference: reference, interface: expected.interface)
+            self.checkStatus = self.book.events.last?.outcome ?? .unverified
+            self.persistBook()
         }
     }
 }
@@ -130,165 +157,196 @@ struct ConnectionRoom: View {
     @ObservedObject var net: NetworkReview
     @State private var naming = false
     @State private var name = ""
-    @State private var captured: NetworkSnapshot?
-    @State private var hardware = [Device]()
-    @State var rate: String?
+    @State private var draft: ConnectionDraft?
     @State var list = false
-    var changes: [NetworkSnapshot.Change] { app.connectionChanges }
-    var reviewing: Bool { app.room == .changes || app.inspectingChange }
+    @State var foreground = NSApp?.isActive ?? false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) var contrast
+    enum Target { case review, check }
+    @FocusState var focus: Target?
+    var reviewing: Bool { !app.showingSaved && (app.room == .changes || app.inspectingChange) }
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 14) {
-                Text(app.room.rawValue).font(.headline)
-                Menu {
-                    ForEach(app.environments) { place in Button(place.name) { app.activate(place) } }
-                    Button("Unassigned") { app.activate(nil) }
-                    Divider()
-                    Button("Manage versions…") { app.go(.places) }
-                } label: { Text(app.environmentName).lineLimit(1) }.fixedSize(horizontal: false, vertical: true)
-                    .menuStyle(.borderlessButton).frame(maxWidth: 176, alignment: .leading)
-                Spacer(minLength: 0)
-                if net.baseline != nil {
-                    Picker("Observation", selection: $app.savedView) {
-                        Text("Saved").tag(true)
-                        Text("Current").tag(false)
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 164)
-                }
-                Button { prepare() } label: {
-                    if net.baseline == nil { Text("Save this setup") } else { Image(systemName: "bookmark") }
-                }.help("Save this setup").accessibilityLabel("Save this setup")
-                    .disabled(app.loading || net.stale || app.problem != nil || app.showingSaved || (net.current == nil && app.journal.live.isEmpty))
-                    .keyboardShortcut("s")
-            }.padding(.horizontal, 20).frame(height: 52).background(surface)
+            toolbar
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 14) {
                     if let message = app.problem ?? app.warning ?? (net.stale ? nil : net.issue) {
                         Label(message, systemImage: "info.circle").foregroundColor(amber)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if let snapshot = app.connection {
-                        heading(snapshot)
-                        path(snapshot)
-                        if let face = PortFace(snapshot, focus: app.portFocus) {
-                            ports(face, snapshot)
-                        } else { unknown(snapshot) }
-                        if reviewing { review }
-                        if !reviewing {
-                            if app.activePlace != nil && !app.showingSaved { ReadinessView(app: app, net: net) }
-                            attached
-                        }
+                        content(ConnectionGuide(app, snapshot: snapshot, routes: net.rows))
                     } else {
                         unavailable
                         attached
+                        if reviewing { accessoryChanges(app.connectionHardwareChanges) }
                     }
-                    if app.room == .changes { accessoryChanges }
-                }.padding(.horizontal, 26).padding(.vertical, 22).frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(.horizontal, 22).padding(.vertical, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .id(app.showingSaved ? "saved" : reviewing ? "review" : "current")
             Divider()
             footer
         }.background(panel).ignoresSafeArea()
+        .transaction { if reduceMotion { $0.disablesAnimations = true } }
+        .onChange(of: reviewing) { open in focus = open ? .check : .review }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in foreground = true }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in foreground = false }
         .alert("Save this setup", isPresented: $naming) {
             TextField("Environment name", text: $name)
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel", role: .cancel) { draft = nil }
             Button("Save") {
-                guard captured?.link == net.current?.link, captured?.infrastructure == net.current?.infrastructure,
-                      captured?.services == net.current?.services, captured?.neighbor == net.current?.neighbor,
-                      captured?.sessionID == net.current?.sessionID, hardware == app.journal.live.map(\.device) else {
+                defer { draft = nil }
+                guard draft?.matches(app) == true else {
                     net.issue = "The connection changed. Review it before saving."
                     return
                 }
-                let existing = clean(name) == app.activePlace?.name ? app.activePlace : nil
+                let existing = clean(name, limit: 60) == app.activePlace?.name ? app.activePlace : nil
                 app.savePlace(name, label: existing?.label ?? "", note: existing?.note ?? "", versionOf: existing?.groupID)
                 app.checkStatus = nil
-            }.disabled(clean(name).isEmpty)
+            }.disabled(clean(name, limit: 60).isEmpty)
         } message: {
-            Text("Save attached devices, network settings and current reports as a local reference. Keep the same name to add a version. Accessory approvals stay unchanged.")
+            Text((app.demo ? "This sample stays in memory. " : "This Mac keeps a local copy of device names, network settings and current reports. ") +
+                 "Keep the name to add a version. Choose an earlier one in Saved versions. Device approvals stay unchanged.")
         }
-        .task(id: samplingKey) {
-            rate = nil
-            guard !samplingKey.isEmpty, let link = net.selected else { return }
-            var history = TrafficHistory()
-            while !Task.isCancelled {
-                let sample = await TelemetryCounters.sample(link.id)
-                guard !Task.isCancelled else { return }
-                history.ingest(sample)
-                rate = sample?.up == true ? history.points.last.map { TrafficPlot.rate($0.received) } : nil
-                do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 12) {
+            Text(app.room.rawValue).font(.headline)
+            Menu {
+                ForEach(app.environments) { place in Button(place.name) { app.activate(place) } }
+                Button("Unassigned") { app.activate(nil) }
+                Divider()
+                Button("Manage versions…") { app.go(.places) }
+            } label: { Text(app.environmentName).lineLimit(1) }
+            .menuStyle(.borderlessButton).frame(maxWidth: 176, alignment: .leading)
+            .accessibilityLabel("Environment, " + app.environmentName)
+            Spacer(minLength: 0)
+            if net.baseline != nil {
+                Picker("Observation", selection: $app.savedView) {
+                    Text("Saved").tag(true)
+                    Text("Current").tag(false)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 156)
+                    .accessibilityLabel("Connection observation")
             }
+            Button {
+                name = app.activePlace?.name ?? ""
+                draft = ConnectionDraft(app)
+                naming = true
+            } label: {
+                Label("Save this setup", systemImage: "bookmark")
+            }.fixedSize().disabled(!app.canSaveConnection).keyboardShortcut("s")
+                .help("Save a local reference without replacing earlier versions (⌘S)")
+        }.padding(.horizontal, 18).frame(height: 52).background(surface)
+    }
+
+    @ViewBuilder func content(_ guide: ConnectionGuide) -> some View {
+        let snapshot = guide.snapshot
+        heading(guide)
+        if reviewing { review(guide) }
+        if reviewing && !guide.hardware.isEmpty { accessoryChanges(guide.hardware) }
+        path(guide)
+        let face = PortFace(snapshot, focus: app.portFocus)
+        if let face { ports(face) }
+        if !reviewing {
+            attached
+            if app.activePlace != nil && !app.showingSaved { ReadinessView(app: app, net: net) }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in foreground = true }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in foreground = false }
+        if face == nil && guide.showSwitch { unknown(guide) }
+        if reviewing && app.room == .changes && guide.hardware.isEmpty { accessoryChanges([]) }
     }
-    @State private var foreground = NSApp?.isActive ?? false
-    var samplingKey: String {
-        guard !app.demo, !app.showingSaved, app.showingWindow, foreground, !net.stale,
-              let link = net.selected, link.status != "Inactive" else { return "" }
-        return link.anchor + "|" + link.media
-    }
-    func prepare() {
-        name = app.activePlace?.name ?? ""
-        captured = net.current
-        hardware = app.journal.live.map(\.device)
-        naming = true
-    }
-    func heading(_ snapshot: NetworkSnapshot) -> some View {
-        let link = snapshot.link
-        let media = changes.first { $0.field == "Ethernet media" }
-        let moved = changes.contains { $0.field == "Reported switch port" }
-        let prior = net.baseline?.infrastructure?.reportedSwitch?.name
-        let now = snapshot.infrastructure?.reportedSwitch?.name
-        let slowed = !app.showingSaved && media.map { LinkSpeed.mbps($0.old) > LinkSpeed.mbps($0.new) && LinkSpeed.mbps($0.new) > 0 } == true
-        let review = !changes.isEmpty && !app.showingSaved
-        let headline = slowed ? "Ethernet slowed to " + link.media :
-            (app.showingSaved ? "Saved connection" : (moved ? "Switch port changed" : (review ? "Connection changed" : (link.primary ? "Using " : "Inspecting ") + link.kind)))
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                if review { Image(systemName: "exclamationmark.circle.fill").foregroundColor(amber).font(.title2) }
-                Text(headline).font(.system(size: 22, weight: .semibold))
-                Spacer()
-                if !reviewing && review {
-                    Button("Review changes") { app.inspectingChange = true }.buttonStyle(.borderedProminent)
-                } else if app.room == .connection && reviewing {
-                    Button("Close review") { app.inspectingChange = false }
+
+    private func heading(_ guide: ConnectionGuide) -> some View {
+        let snapshot = guide.snapshot
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 9) {
+                if guide.reviewNeeded && guide.step != .pending {
+                    Image(systemName: "exclamationmark.circle.fill").foregroundColor(amber)
+                        .font(.title2).accessibilityHidden(true)
+                }
+                Text(guide.headline).font(.system(size: 22, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                primary(guide)
+            }
+            route(guide)
+            times(guide)
+            if !reviewing && !app.showingSaved {
+                comparison(guide, compact: true)
+                if guide.reviewNeeded || guide.noRoute {
+                    if !guide.missing.isEmpty {
+                        Text("Unverified · " + guide.missing.joined(separator: ", ")).foregroundColor(amber)
+                    }
+                    nextCheck(guide)
+                } else if guide.step == .noReference {
+                    Text(guide.nextCheck).foregroundColor(.secondary)
+                } else if let status = guide.lastCheck?.outcome, guide.step == .checked(status) {
+                    Label(status.rawValue + " · " + guide.nextCheck, systemImage: "checkmark.circle")
                 } else {
-                    if app.showingSaved {
-                        Button("Show current") { app.savedView = false }
-                    } else { Button("Open topology") { app.openPage(.map) } }
+                    Text("No differences in comparable settings.").foregroundColor(.secondary)
+                }
+                if app.activePlace == nil, let match = app.book.suggestion(current: snapshot, hardware: app.currentHardware) {
+                    let reasons = match.reasons(snapshot, live: app.currentHardware).joined(separator: ", ")
+                    Button("Possible match · " + match.name + " · " + reasons) {
+                        app.highlightedProfile = match.id
+                        app.go(.places)
+                    }.buttonStyle(.link)
                 }
             }
-            explanation(snapshot, slowed: slowed, moved: moved, media: media, prior: prior, now: now)
-            route(snapshot)
         }
     }
-    func route(_ snapshot: NetworkSnapshot) -> some View {
-        let active: LinkState? = app.showingSaved ? snapshot.link : net.rows.first(where: { $0.primary })
-        var detail = "No default route reported"
-        if let active { detail = (active.primary ? "Default route · " : "Selected · ") + active.id + "   " + active.address }
-        return HStack {
-            Text(detail).monospacedDigit().textSelection(.enabled)
-            Spacer()
-            Text(app.stamp(snapshot.linkDate ?? snapshot.date)).font(.callout)
-        }.foregroundColor(.secondary)
-    }
-    @ViewBuilder func explanation(_ snapshot: NetworkSnapshot, slowed: Bool, moved: Bool,
-                                  media: NetworkSnapshot.Change?, prior: String?, now: String?) -> some View {
-        if slowed, let media, let prior, let now, moved {
-            Text("This Mac moved from port \(prior) to \(now). Its previous link speed was \(media.old).")
-        } else if app.showingSaved {
-            Text("Reference saved " + app.stamp(net.baselineID == nil ? app.activePlace?.date ?? snapshot.date : snapshot.date)).foregroundColor(.secondary)
-        } else if let item = changes.first {
-            Text("\(item.field) changed from \(item.old) to \(item.new).")
-        } else if let match = app.book.suggestion(current: snapshot, hardware: app.currentHardware), app.activePlace == nil {
-            let reasons = match.reasons(snapshot, live: app.currentHardware).joined(separator: ", ")
-            Button("Possible match · " + match.name + " · " + reasons) {
-                app.highlightedProfile = match.id
-                app.go(.places)
-            }.buttonStyle(.link)
+
+    @ViewBuilder private func primary(_ guide: ConnectionGuide) -> some View {
+        if app.showingSaved {
+            Button("Show current") { app.savedView = false }.buttonStyle(.borderedProminent)
+        } else if reviewing {
+            if app.room == .connection {
+                Button("Close review") { app.inspectingChange = false }.keyboardShortcut(.cancelAction)
+            }
+        } else if guide.reviewNeeded {
+            Button("Review changes") { app.inspectingChange = true }
+                .buttonStyle(.borderedProminent).focused($focus, equals: .review)
+        } else if guide.noRoute {
+            Button("Retry now") { retry() }.buttonStyle(.borderedProminent).disabled(net.busy)
+        } else if guide.snapshot.infrastructure != nil {
+            Button("Open topology") { app.openPage(.map) }.buttonStyle(.borderedProminent)
+        } else {
+            Button("View interface") { app.openPage(.overview) }.buttonStyle(.borderedProminent)
+                .accessibilityLabel("View interface " + guide.snapshot.link.id)
         }
     }
-    var accessoryChanges: some View {
-        let rows = app.activePlace?.compare(nil, journal: app.journal).filter { $0.field != "Network" } ?? []
-        return VStack(alignment: .leading, spacing: 10) {
+
+    private func route(_ guide: ConnectionGuide) -> some View {
+        let link = guide.snapshot.link
+        let route = Text(guide.step == .saved ? "Saved default route  " : "Default route  ").foregroundColor(.secondary) + Text(guide.route)
+        let inspected = Text(guide.step == .saved ? "Saved interface  " : "Inspecting  ").foregroundColor(.secondary) +
+            Text((link.primary ? "" : link.kind + " ") + link.id + " · " + link.address)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 24) { route; inspected }.fixedSize()
+            VStack(alignment: .leading, spacing: 4) { route; inspected }
+        }.monospacedDigit().textSelection(.enabled)
+    }
+
+    private func times(_ guide: ConnectionGuide) -> some View {
+        let observed = guide.snapshot.linkDate ?? guide.snapshot.date
+        let title = net.baselineID == nil ? "Saved" : "Saved · " + (net.baseline?.name ?? "Network")
+        return HStack(spacing: 20) {
+            if let date = guide.savedDate {
+                Text(title + " · " + app.stamp(date))
+            }
+            if guide.step != .saved {
+                Text("Current · " + app.stamp(observed))
+            } else if guide.savedDate != observed {
+                Text("Observed · " + app.stamp(observed))
+            }
+        }.font(.callout).monospacedDigit().foregroundColor(.secondary)
+    }
+
+    private func accessoryChanges(_ rows: [NetworkSnapshot.Change]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             Divider()
             HStack {
                 Text("Hardware in " + app.environmentName).font(.headline)
@@ -311,30 +369,60 @@ struct ConnectionRoom: View {
             }
         }
     }
-    var attached: some View {
-        let records = app.showingSaved ? (app.activePlace?.records ?? []) : app.currentHardware
+
+    var connectionHardware: [Record] {
+        if app.showingSaved { return net.baselineID == nil ? app.activePlace?.records ?? [] : [] }
+        return app.currentHardware
+    }
+
+    private var attached: some View {
+        let records = connectionHardware
+        let saved = app.showingSaved
         return VStack(alignment: .leading, spacing: 9) {
             Divider()
             HStack {
-                Text("Attached devices").font(.headline)
+                Text(saved ? "Saved devices" : "Attached devices").font(.headline)
+                if !records.isEmpty { Text("\(records.count)").foregroundColor(.secondary) }
                 Spacer()
-                Button("Show devices") { app.go(.devices) }.buttonStyle(.link)
+                if saved {
+                    Button("Saved versions") { app.go(.places) }.buttonStyle(.link)
+                } else {
+                    Button { app.go(.thunderbolt) } label: {
+                        Label("Thunderbolt", systemImage: "bolt.fill")
+                    }.buttonStyle(.link).help("Open Thunderbolt and check ports on demand")
+                    if !records.isEmpty {
+                        Button("Show devices") { app.go(.devices) }.buttonStyle(.link)
+                    }
+                }
             }
             if records.isEmpty {
-                Text(!app.showingSaved && (app.problem != nil || app.loading) ? "Waiting for a fresh hardware reading." : "Connect a dock, drive or other accessory to see it here.").foregroundColor(.secondary)
-            }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 144), alignment: .leading)], alignment: .leading) {
-                ForEach(records) { item in
-                    Button { app.navigate(item.id) } label: {
-                        Label(item.name, systemImage: item.device.symbol).lineLimit(1)
-                    }.buttonStyle(.plain).help(item.name)
+                Text(emptyDevices).foregroundColor(.secondary)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), alignment: .leading)], alignment: .leading) {
+                    ForEach(ConnectionGuide.featured(records, interface: app.connection?.link.id)) { item in
+                        let label = Label(item.name, systemImage: item.device.symbol).lineLimit(1)
+                        if saved {
+                            label.help(item.name)
+                        } else {
+                            Button { app.navigate(item.id) } label: { label }
+                                .buttonStyle(.plain).help(item.name).accessibilityLabel("Inspect " + item.name)
+                        }
+                    }
                 }
+                if saved && records.count > 4 { Text("See all devices in Saved versions.").foregroundColor(.secondary) }
             }
         }
     }
-    var unavailable: some View {
+
+    private var emptyDevices: String {
+        if app.showingSaved { return net.baselineID == nil ? "No accessories saved." : "This network reference has no device list." }
+        if app.problem != nil || app.loading { return "Waiting for a fresh hardware reading." }
+        return "No external USB devices reported. You can check Thunderbolt ports separately."
+    }
+
+    private var unavailable: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(net.busy ? "Checking this Mac…" : (net.stale ? "Network check missed" : "No network connection"),
+            Label(net.busy ? "Checking this Mac…" : (net.stale ? "Network check missed" : "No network interface selected"),
                   systemImage: net.stale ? "clock.badge.exclamationmark" : "network")
                 .font(.title2.bold())
             if net.stale {
@@ -342,34 +430,50 @@ struct ConnectionRoom: View {
                     Text("Last successful reading · " + app.stamp(date)).monospacedDigit().foregroundColor(.secondary)
                 }
                 Text(app.demo ? "This simulated check failed. The saved setup is unchanged. Retry to see the new link and port." :
-                        "PortPilot will retry automatically. The previous reading is excluded from current comparisons.")
+                        "The default route and link are unverified. PortPilot will retry automatically.")
+            } else if !net.busy && net.rows.isEmpty {
+                Text("macOS returned no interface to inspect. Check Wi-Fi or Ethernet and retry.").foregroundColor(.secondary)
             } else if !net.busy {
-                Text("Connect Ethernet or Wi-Fi. PortPilot will check again automatically.").foregroundColor(.secondary)
+                Text("The selected interface is unavailable. Refresh to check the current default route.")
             }
-            if app.demo {
-                Button("Retry sample check") { app.simulateRefresh(2) }.buttonStyle(.borderedProminent)
-            } else {
-                Button("Retry now") { app.refresh() }.disabled(net.busy)
-            }
+            Button(app.demo ? "Retry sample check" : "Retry now") { retry() }
+                .disabled(net.busy).buttonStyle(.borderedProminent).keyboardShortcut("r")
         }
     }
-    var footer: some View {
+
+    private func retry() {
+        if app.demo {
+            if net.room == .lab && net.stale {
+                let resume = app.inspectingChange
+                app.simulateRefresh(2)
+                app.inspectingChange = resume
+            } else { net.simulate(net.scenario) }
+        } else { app.refresh() }
+    }
+
+    var offerFix: Bool {
+        app.demo && net.room == .lab && net.changed && reviewing && app.checkStatus == .changed
+    }
+
+    func toggleLab() {
+        app.checkStatus = nil
+        app.savedView = false
+        app.portFocus = "mac"
+        net.simulate(net.changed ? .normal : .slowMove)
+    }
+
+    private var footer: some View {
         HStack(spacing: 12) {
             if app.demo {
                 Label(net.room == .desk ? "Simulated data" : "Simulated lab", systemImage: "play.rectangle.fill").foregroundColor(.blue)
                 ScenarioMenu(app: app)
-                if net.room == .lab {
-                    Button(net.changed ? "Simulate fix" : "Move to port 14") {
-                        app.checkStatus = nil
-                        app.savedView = false
-                        app.portFocus = "mac"
-                        net.simulate(net.changed ? .normal : .slowMove)
-                    }
+                if net.room == .lab && !offerFix && !net.stale && !app.showingSaved {
+                    Button(net.changed ? "Simulate fix" : "Move to port 14") { toggleLab() }
                 }
                 Spacer()
-                Button("Use this Mac") { app.live() }
+                Button("Use this Mac") { app.live() }.help("Leave the sample and resume local monitoring")
             } else {
-                if !reviewing || app.connection == nil {
+                if !reviewing && !app.showingSaved && net.current != nil {
                     Button { app.refresh() } label: {
                         Label(net.busy ? "Checking…" : "Refresh now", systemImage: "arrow.clockwise")
                     }.disabled(net.busy).keyboardShortcut("r")
@@ -377,7 +481,7 @@ struct ConnectionRoom: View {
                 Text("Every " + app.cadence.label).font(.callout).foregroundColor(.secondary)
                 Spacer()
                 Button("Settings…") { app.openSettings?() }.buttonStyle(.link)
-                Button("Try sample lab") { app.tryLab() }
+                Button("Try sample lab") { app.tryLab() }.help("Explore a temporary setup with simulated devices and readings")
             }
         }.padding(.horizontal, 18).frame(height: 43).background(surface)
     }
