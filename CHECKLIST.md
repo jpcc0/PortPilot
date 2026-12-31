@@ -8,9 +8,11 @@ These checks cover a synthetic session on Apple silicon. Earlier release checkli
 - [x] Trace Web service through Worker 2 and the confirmed Pi 2 association to the independent port 02 report. Stop on gaps, conflicts and stale evidence.
 - [x] Exercise mixed Thunderbolt limits, ties, failed matches and explicit label confirmation in the sample.
 - [x] Check Go to…, keyboard focus and return, the main window, Settings and the menu bar popover. Verify Solid, color changes, restored defaults and the older SDK fallback with replay and selection intact.
-- [x] Check the three install commands, login opt-in, upgrades, both guide demos, ten Help tasks and synthetic media, including Settings, Thunderbolt and the trace.
+- [x] Check the three install commands, both guide demos, ten Help tasks and synthetic media, including Settings, Thunderbolt and the trace. Test login opt-in and upgrades with isolated installer fixtures.
 - [ ] On a capable SDK and macOS 26 or later, inspect native Liquid Glass. Verify system accessibility changes, VoiceOver and the macOS 13 runtime separately.
 - [ ] Complete authorized [live and equipment checks](docs/verification.md#live-and-equipment-dependent-follow-ups), including real login, sleep and wake, source consent and physical socket mapping.
+
+## Earlier inventory release
 
 - [x] Build the local inventory, monitor and isolated demo on a shared model.
 - [x] Exercise identity, approval history, findings, comparisons and exports.
