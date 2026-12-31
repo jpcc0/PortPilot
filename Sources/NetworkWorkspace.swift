@@ -100,23 +100,25 @@ struct NetworkWorkspace: View {
     }
     private var toolbar: some View {
         HStack(spacing: 12) {
-            Menu {
-                Button("Follow default route") { state.followDefault() }
-                Section("Interfaces") {
-                    ForEach(state.rows) { row in
-                        Button(row.id + " · " + row.kind + (row.primary ? " · Default" : "")) { state.select(row.id) }
+            HStack(spacing: 10) {
+                Menu {
+                    Button("Follow default route") { state.followDefault() }
+                    Section("Interfaces") {
+                        ForEach(state.rows) { row in
+                            Button(row.id + " · " + row.kind + (row.primary ? " · Default" : "")) { state.select(row.id) }
+                        }
                     }
-                }
-                Section("Saved networks") {
-                    ForEach(state.scopedBaselines.reversed()) { entry in
-                        Button(entry.name + " · " + app.stamp(entry.date)) { state.chooseReference(entry.id); state.page = .changes }
+                    Section("Saved networks") {
+                        ForEach(state.scopedBaselines.reversed()) { entry in
+                            Button(entry.name + " · " + app.stamp(entry.date)) { state.chooseReference(entry.id); state.page = .changes }
+                        }
+                        if app.activePlace != nil { Button("Environment reference") { state.chooseReference(nil) } }
                     }
-                    if app.activePlace != nil { Button("Environment reference") { state.chooseReference(nil) } }
-                }
-            } label: { Text(state.selected?.id ?? "Interface").monospaced() }
-            .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Interfaces and saved networks")
-            Button { state.atlasExpanded.toggle() } label: { Image(systemName: "sidebar.left") }.buttonStyle(.plain)
-                .accessibilityLabel("Toggle sidebar")
+                } label: { Text(state.selected?.id ?? "Interface").monospaced() }
+                .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Interfaces and saved networks")
+                Button { state.atlasExpanded.toggle() } label: { Image(systemName: "sidebar.left").frame(width: 22, height: 28).contentShape(Rectangle()) }.buttonStyle(.plain)
+                    .accessibilityLabel("Toggle sidebar")
+            }.padding(.horizontal, 10).frame(height: 30).portPilotToolbar()
             Spacer(minLength: 0)
             ViewThatFits(in: .horizontal) {
                 Picker("Section", selection: $state.page) {
@@ -243,7 +245,7 @@ struct NetworkWorkspace: View {
                 Label("Simulated network", systemImage: "play.rectangle.fill").foregroundColor(.blue)
                 Spacer()
                 ScenarioMenu(app: app)
-                Button("Exit sample") { app.live() }
+                Button("Use this Mac") { app.live() }
                 if state.baseline == nil {
                     Button("Save sample baseline") { state.approve("Studio network") }.buttonStyle(.borderedProminent)
                 } else {

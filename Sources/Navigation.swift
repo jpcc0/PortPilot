@@ -51,7 +51,6 @@ struct QuickRoute {
 struct NavigationRail: View {
     @ObservedObject var app: Pilot
     @ObservedObject var net: NetworkReview
-    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -126,11 +125,7 @@ struct NavigationRail: View {
                 Text(title).lineLimit(1).fontWeight(active ? .semibold : .regular)
                 Spacer(minLength: 0)
             }.padding(.horizontal, 10).frame(height: 30)
-                .background(active ? Color.blue.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 6))
-                .overlay {
-                    if active && contrast == .increased { RoundedRectangle(cornerRadius: 6).stroke(.primary) }
-                }
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : []).help(title)
+        }.buttonStyle(.plain).portPilotSidebarSelection(active).help(title)
     }
 }

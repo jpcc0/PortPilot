@@ -60,6 +60,9 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
             guard let self, !self.model.demo else { return }
             NSApp.terminate(nil)
         }
+        // Select the session before a hosting view can resolve the live preferences.
+        model.start(demonstration: capture || args.contains("--demo"), temporary: capture || measure || launchCheck)
+        model.appearance.color.apply()
         prepareWindow()
         if !capture {
             for name in [NSApplication.didBecomeActiveNotification, NSWindow.didDeminiaturizeNotification,
@@ -102,7 +105,6 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
                 self.open()
             }
         }
-        model.start(demonstration: capture || args.contains("--demo"), temporary: capture || measure || launchCheck)
         if args.contains("--network") && !capture {
             if model.demo { model.tryLab() } else { model.openNetwork() }
         }
@@ -131,7 +133,7 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                 guard !self.model.loading, self.model.problem == nil else { print("Live monitor unavailable"); exit(1) }
                 self.window.close()
-                print("Live monitor ready, window closed")
+                print(self.model.demo ? "Sample ready, window closed" : "Live monitor ready, window closed")
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 28) { NSApp.terminate(nil) }
         }

@@ -16,7 +16,7 @@ enum LoginItem {
             case .needsInstall: return "Quit this copy. Move PortPilot to Applications or run \(LoginItem.installCommand) in the project folder, then open the installed app."
             case .unavailable: return "No login item found. Turn on the switch to ask macOS to register this app."
             case .failed: return "macOS couldn’t change the login item. Check Login Items, then try again from Applications."
-            case .sample: return "Sample settings are read-only. Choose “Use this Mac” to edit them."
+            case .sample: return "Login is unavailable in the sample. Choose “Use this Mac” to manage it."
             }
         }
     }

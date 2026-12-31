@@ -20,6 +20,7 @@ struct PilotWindow: View {
             }
             content.frame(minWidth: 620, maxWidth: .infinity, maxHeight: .infinity)
         }.ignoresSafeArea().accentColor(.blue)
+            .portPilotAppearance(app.appearance)
     }
     @ViewBuilder var content: some View {
         switch app.room {
@@ -84,14 +85,16 @@ struct PilotWindow: View {
         HStack(spacing: width < 810 ? 8 : 12) {
             Text("Devices").font(.headline)
             Spacer(minLength: 0)
-            ControlGroup {
+            HStack(spacing: 0) {
                 Button { app.openNetwork(); net.page = .map } label: {
                     Label("Network topology", systemImage: "network")
+                        .frame(width: 34, height: 30).contentShape(Rectangle())
                 }.help("Network topology (⌘3)").keyboardShortcut("3")
                 Button { app.table.toggle() } label: {
                     Label(app.table ? "Show device tree" : "Show device table", systemImage: app.table ? "list.bullet.indent" : "tablecells")
+                        .frame(width: 34, height: 30).contentShape(Rectangle())
                 }.help("Switch tree and table (⌘2)").keyboardShortcut("2")
-            }.labelStyle(.iconOnly).fixedSize()
+            }.labelStyle(.iconOnly).buttonStyle(.plain).fixedSize().portPilotToolbar()
             Divider().frame(height: 18)
             Button { app.present(.approve) } label: {
                 Label("Save baseline", systemImage: "bookmark")
@@ -134,7 +137,7 @@ struct PilotWindow: View {
                 Spacer(minLength: 0)
                 ScenarioMenu(app: app)
                 if app.step > 0 && app.step < 45 { Button("Restart") { app.sample() }.buttonStyle(.link) }
-                Button("Exit sample") { app.live() }
+                Button("Use this Mac") { app.live() }
                 Button(app.nextTitle) { app.advance() }.buttonStyle(.borderedProminent).fixedSize()
             } else {
                 Text(app.problem != nil ? "Last known devices" : (app.loading ? "Reading devices…" : "\(app.journal.live.count) connected")).foregroundColor(.secondary)
@@ -269,7 +272,7 @@ struct Sidebar: View {
                 }.help(r.name + " · " + r.device.path)
             }
             .buttonStyle(.plain).padding(.leading, indent).padding(.trailing, 7).frame(height: 31)
-            .background(selected ? Color.blue.opacity(0.17) : .clear, in: RoundedRectangle(cornerRadius: 6)).id(r.id)
+            .portPilotSidebarSelection(selected).id(r.id)
             if canExpand && open {
                 let fields = r.device.interfaces.filter { _ in !hub || r.device.kinds.count > 1 } + r.device.networks + r.device.volumes.map(\.name) + r.device.ports.map { app.reveal && selected ? $0 : "Serial port" }
                 ForEach(Array(fields.enumerated()), id: \.offset) { _, name in

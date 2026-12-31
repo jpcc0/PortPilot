@@ -65,7 +65,7 @@ struct SettingsView: View {
                                 .help("Open Login Items in System Settings")
                         }
                         Toggle("Open PortPilot at login", isOn: Binding(
-                            get: { status == .enabled || status == .sample }, set: setLogin
+                            get: { status == .enabled }, set: setLogin
                         )).labelsHidden().toggleStyle(.switch)
                             .disabled(![.disabled, .enabled, .unavailable].contains(status))
                     }
@@ -163,28 +163,31 @@ struct QuickView: View {
             navigation
             details(route)
         }.padding(16).frame(width: 382, height: 555).background(surface)
+            .portPilotAppearance(app.appearance)
     }
 
     private var navigation: some View {
         VStack(spacing: 10) {
-            HStack {
-                Button { app.openThunderbolt() } label: {
-                    Label("Compare Thunderbolt ports", systemImage: "bolt.fill")
+            VStack(spacing: 8) {
+                HStack {
+                    Button { app.openThunderbolt() } label: {
+                        Label("Compare Thunderbolt ports", systemImage: Workspace.thunderbolt.symbol)
+                    }
+                    Spacer()
+                    Button("Go to…") {
+                        NSApp.sendAction(#selector(PilotDelegate.goTo), to: NSApp.delegate, from: nil)
+                    }.help("Go to a destination (⇧⌘P)")
                 }
-                Spacer()
-                Button("Go to…") {
-                    NSApp.sendAction(#selector(PilotDelegate.goTo), to: NSApp.delegate, from: nil)
-                }.help("Go to a destination (⇧⌘P)")
-            }
-            HStack {
-                Button { app.showDestination(.page(.map)) } label: {
-                    Label("Network topology", systemImage: "network")
-                }
-                Spacer()
-                Button { app.showDestination(.room(.security)) } label: {
-                    Label("Security", systemImage: "shield")
-                }
-            }.buttonStyle(.link)
+                HStack {
+                    Button { app.showDestination(.page(.map)) } label: {
+                        Label("Network topology", systemImage: "network")
+                    }
+                    Spacer()
+                    Button { app.showDestination(.room(.security)) } label: {
+                        Label("Security", systemImage: Workspace.security.symbol)
+                    }
+                }.buttonStyle(.link)
+            }.padding(6).portPilotToolbar()
             if let track = replay.track {
                 Divider()
                 replayControls(track)
