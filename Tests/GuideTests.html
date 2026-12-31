@@ -1,5 +1,6 @@
 <!doctype html>
 <meta charset="utf-8">
+<link rel="icon" href="../docs/site/icon.webp">
 <title>PortPilot guide checks</title>
 <p id="result">Running…</p>
 <iframe title="Local guide" width="360" height="720"></iframe>
@@ -35,7 +36,9 @@ async function check() {
   await back;
   expect(win.location.hash === '#guide' && active('#network'), 'Back to Explore');
   for (const [keys, action] of [['cmd+shift+p', 'Go to…'], ['⇧⌘P', 'Go to…'],
-                                ['cmd+option+9', 'Thunderbolt'], ['cmd shift p', 'Go to…']]) {
+                                ['cmd+option+9', 'Thunderbolt'], ['cmd shift p', 'Go to…'],
+                                ['command+comma', 'Settings'], ['escape', 'Back to trace'],
+                                ['command+q', 'Quit PortPilot']]) {
     filter(guide.querySelector('.filter input'), keys);
     const rows = guide.querySelectorAll('#commands tbody tr:not([hidden])');
     expect(rows.length === 1 && rows[0].cells[0].textContent === action, keys);
@@ -45,6 +48,14 @@ async function check() {
     filter(help.querySelector('#topics input'), term);
     expect(help.querySelector('#results a')?.hash === '#install', term);
   }
+  for (const [term, hash] of [['menu bar', '#monitoring'], ['no default route', '#first-run'],
+                              ['login', '#login'], ['100 Mbps', '#changes'], ['no port', '#no-port'],
+                              ['release notes', '#updates'], ['appearance', '#appearance']]) {
+    filter(help.querySelector('#topics input'), term);
+    expect(help.querySelector('#results a')?.hash === hash, term);
+  }
+  const heading = await load('index.html#replay-heading');
+  expect(!heading.querySelector('#replay').hidden, 'Direct link to Replay heading');
   result.textContent = failures.length ? 'FAIL ' + failures.join(', ') : 'PASS guide navigation, shortcuts and setup recovery';
 }
 check().catch(error => { result.textContent = 'FAIL ' + error; });

@@ -127,7 +127,7 @@ The [checker](../scripts/check-release) expects a ZIP and its adjacent `.zip.sha
 
 ## GitHub Actions
 
-[macOS CI](../.github/workflows/ci.yml) defines the pull request and branch filters for build and test runs. A push to a review branch may have no run. For internal testing, open **Actions → Package PortPilot → Run workflow** and select a trusted revision. The [read-only packaging job](../.github/workflows/package.yml) runs the fixture tests and verifies that the ad hoc ZIP fails the distribution check. It has no publishing step.
+[macOS CI](../.github/workflows/ci.yml) defines the pull request and branch filters for build and test runs. The macOS 15 job checks the guides, tests, installers, media and optimized app. A macOS 26 job verifies that the native glass path is selected, exercises the Settings window and repeats the suite with glass disabled. A push to a review branch may have no run. For internal testing, open **Actions → Package PortPilot → Run workflow** and select a trusted revision. The [read-only packaging job](../.github/workflows/package.yml) runs the fixture tests and verifies that the ad hoc ZIP fails the distribution check. It has no publishing step.
 
 Download **PortPilot-macOS-arm64-ad-hoc** from the completed run and unpack the outer artifact to obtain the ZIP and checksum. Use the same trusted revision for the local checks. This workflow provides no public download. Both jobs use [GitHub's macOS arm64 runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) and pin [checkout](https://github.com/actions/checkout/releases/tag/v7.0.1) and [upload-artifact](https://github.com/actions/upload-artifact/releases/tag/v7.0.2) by commit.
 

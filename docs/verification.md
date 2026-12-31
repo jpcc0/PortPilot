@@ -1,4 +1,4 @@
-# Release verification for 1.5
+# Release verification for PortPilot 1.6.0 (build 9)
 
 Use this as a checklist on a logged-in Apple Silicon Mac. An unchecked item needs verification. Record the commit, OS, SDK and Swift version, display size, appearance and observed result privately under an ignored directory. Keep real addresses, names, reports and credentials out of committed artifacts.
 
@@ -38,7 +38,7 @@ From the root of a clean checkout, inspect the scripts and run the offline check
 ./scripts/build release
 .build/release/PortPilot.app/Contents/MacOS/PortPilot --smoke
 ./scripts/package
-./scripts/check-release dist/PortPilot-1.5.0-macOS-arm64.zip
+./scripts/check-release dist/PortPilot-1.6.0-macOS-arm64.zip
 git diff --check
 ```
 

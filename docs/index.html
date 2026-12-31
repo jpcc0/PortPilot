@@ -16,9 +16,9 @@
   <meta property="og:type" content="website">
   <link rel="icon" href="site/icon.webp">
   <link rel="preload" href="site/geist.woff" as="font" type="font/woff" crossorigin>
-  <link rel="stylesheet" href="site/guide.css?v=4">
+  <link rel="stylesheet" href="site/guide.css?v=5">
   <script src="site/common.js?v=4" defer></script>
-  <script src="site/guide.js?v=4" defer></script>
+  <script src="site/guide.js?v=5" defer></script>
 </head>
 <body>
   <a class="skip" href="#overview">Skip to content</a>
@@ -68,7 +68,7 @@
             <a class="primary" href="#install">Install from source</a>
             <a class="secondary" href="#lab"><svg aria-hidden="true"><use href="#flask"/></svg>Try the sample lab</a>
           </div>
-          <div class="spec">Apple silicon <span>·</span> macOS 13+ <span>·</span> Source 1.5.0</div>
+          <div class="spec">Apple silicon <span>·</span> macOS 13+ <span>·</span> <a href="https://github.com/jpcc0/PortPilot/blob/main/CHANGELOG.md">What’s new in 1.6.0</a></div>
         </div>
         <figure class="product">
           <a class="shot" href="media/connection.png" data-title="Connection · Simulated Home Lab">
@@ -170,6 +170,7 @@
           <div class="feature-copy">
             <h3 id="network-heading">Map your network</h3>
             <p>In <strong>Topology</strong>, switch between physical links and logical relationships. Select a device to see the source for each hop.</p>
+            <p>Start in <strong>Inventory</strong> to <a href="help/#trace">trace a service to its switch port</a>. In the sample lab, follow Web service through Worker 2 and Pi 2 to port 02.</p>
             <p>An unmanaged switch can leave the map ending at your adapter. <a href="help/#no-port">Why is my switch port unknown?</a></p>
             <a class="more" href="https://github.com/jpcc0/PortPilot/blob/main/docs/topology.md">Map controls and diagram export</a>
           </div>
@@ -215,7 +216,7 @@
         <section id="monitor" class="feature" aria-labelledby="monitor-heading">
           <div class="feature-copy">
             <h3 id="monitor-heading">Keep readings current</h3>
-            <p>PortPilot keeps checking your Mac from the menu bar, every 30 seconds by default. A change or wake can prompt an earlier check.</p>
+            <p>PortPilot keeps checking your Mac from the <a href="help/#monitoring">menu bar</a>, every 30 seconds by default. A change or wake can prompt an earlier check.</p>
             <p>Choose <strong>Settings → Refresh this Mac</strong> to change the interval. Click the sidebar status to check the age of each reading. A local refresh leaves controller reports alone.</p>
             <p><a href="help/#appearance">Change appearance</a> · <a href="help/#login">Start at login</a> · <a href="help/#troubleshooting">Retry a missed check</a></p>
             <a class="more watch" href="media/fresh.gif" data-title="Sample lab · A missed check, a slower link and recovery"><svg aria-hidden="true"><use href="#play"/></svg>Watch a missed check and recovery</a>
@@ -246,8 +247,8 @@
       <div class="install-copy">
         <div class="kicker"><svg aria-hidden="true"><use href="#mac"/></svg> Apple silicon · macOS 13+</div>
         <h2>Install from source</h2>
-        <p>PortPilot 1.5.0 builds locally with Apple’s Command Line Tools. This build uses an ad hoc signature. Keep Gatekeeper enabled.</p>
-        <p>Check for a selected tools folder with <code>xcode-select -p</code>. If the tools are missing, run <code class="command">xcode-select --install</code> separately in Terminal. Apple may require administrator approval. Wait for the installer to finish before continuing.</p>
+        <p>PortPilot 1.6.0 builds locally with Apple’s Command Line Tools. This build uses an ad hoc signature. Keep Gatekeeper enabled.</p>
+        <p>Open <strong>Terminal</strong> from Spotlight (⌘Space). Run <code>xcode-select -p</code> to check for a selected tools folder. If the tools are missing, run <code class="command">xcode-select --install</code> separately. Apple may require administrator approval. Wait for the installer to finish before continuing.</p>
         <details>
           <summary>Already have a checkout or an older copy?</summary>
           <p>From the project folder, run <code>./scripts/setup</code> to try PortPilot or <code>./scripts/setup --install</code> to install it for the first time. Only installed copies can start at login.</p>
@@ -257,10 +258,10 @@
       </div>
       <div class="installer">
         <h3>New installation</h3>
-        <p>Paste all three lines together in Terminal to build, verify and open PortPilot. Login startup is optional and off by default.</p>
+        <p>Paste all three lines together in Terminal and press Return. Allow several minutes for the first build. Login startup is optional and off by default.</p>
         <div class="terminal">
           <div>Terminal <button class="copy" hidden>Copy commands</button></div>
-          <pre role="region" aria-label="Installation commands" tabindex="0"><code>git clone https://github.com/jpcc0/PortPilot.git &amp;&amp;
+          <pre role="region" aria-label="Installation commands" tabindex="0"><code>git clone https://github.com/<wbr>jpcc0/PortPilot.git &amp;&amp;
 cd PortPilot &amp;&amp;
 ./scripts/setup --install<span id="login-flag"></span></code></pre>
         </div>
@@ -309,7 +310,7 @@ cd PortPilot &amp;&amp;
               <p>Use ⌘ for Command, ⇧ for Shift, ⌥ for Option and ⌃ for Control. In <strong>Go to…</strong>, use ↑ or ↓ to select, Return to open and Escape to cancel.</p>
               <div class="filter" hidden>
                 <label for="search">Find a shortcut</label>
-                <input type="search" id="search" placeholder="Search actions, workspaces or keys" autocomplete="off" aria-controls="commands">
+                <input type="search" id="search" placeholder="Action, workspace or keys" autocomplete="off" aria-controls="commands">
                 <span role="status"></span>
               </div>
               <table id="commands">
@@ -318,6 +319,10 @@ cd PortPilot &amp;&amp;
                   <tr><td>Go to…</td><td>App</td><td><kbd>⇧⌘P</kbd></td></tr>
                   <tr><td>Show main window</td><td>App</td><td><kbd>⌘1</kbd></td></tr>
                   <tr><td>Settings</td><td>App</td><td><kbd>⌘,</kbd></td></tr>
+                  <tr><td>Close window</td><td>App</td><td><kbd>⌘W</kbd></td></tr>
+                  <tr><td>Minimize window</td><td>App</td><td><kbd>⌘M</kbd></td></tr>
+                  <tr><td>Hide PortPilot</td><td>App</td><td><kbd>⌘H</kbd></td></tr>
+                  <tr><td>Quit PortPilot</td><td>App</td><td><kbd>⌘Q</kbd></td></tr>
                   <tr><td>Devices</td><td>App</td><td><kbd>⌥⌘1</kbd></td></tr>
                   <tr><td>Network</td><td>App</td><td><kbd>⌥⌘2</kbd></td></tr>
                   <tr><td>Security</td><td>App</td><td><kbd>⌥⌘3</kbd></td></tr>
@@ -338,10 +343,16 @@ cd PortPilot &amp;&amp;
                   <tr><td>Save this setup</td><td>Connection</td><td><kbd>⌘S</kbd></td></tr>
                   <tr><td>Refresh now or Check again during review</td><td>Connection</td><td><kbd>⌘R</kbd></td></tr>
                   <tr><td>Refresh inventory</td><td>Devices</td><td><kbd>⌘R</kbd></td></tr>
+                  <tr><td>Toggle inspector in a wide window</td><td>Devices</td><td><kbd>⌘I</kbd></td></tr>
+                  <tr><td>Open selected accessory</td><td>Devices table</td><td><kbd>⌘Return</kbd></td></tr>
                   <tr><td>Network topology</td><td>Devices</td><td><kbd>⌘3</kbd></td></tr>
                   <tr><td>Save baseline</td><td>Devices</td><td><kbd>⌘S</kbd></td></tr>
                   <tr><td>Compare</td><td>Devices</td><td><kbd>⌘K</kbd></td></tr>
                   <tr><td>Switch tree and table</td><td>Devices</td><td><kbd>⌘2</kbd></td></tr>
+                  <tr><td>Save environment</td><td>Environments</td><td><kbd>⌘S</kbd></td></tr>
+                  <tr><td>Search evidence</td><td>Security findings, Timeline</td><td><kbd>⌘F</kbd></td></tr>
+                  <tr><td>Save network baseline</td><td>Network</td><td><kbd>⌘S</kbd></td></tr>
+                  <tr><td>Refresh Mac settings</td><td>Network</td><td><kbd>⌘R</kbd></td></tr>
                   <tr><td>Search</td><td>Topology</td><td><kbd>⌘F</kbd></td></tr>
                   <tr><td>Next search result</td><td>Topology</td><td><kbd>Return</kbd></td></tr>
                   <tr><td>Previous device</td><td>Topology</td><td><kbd>⌘[</kbd></td></tr>

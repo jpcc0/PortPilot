@@ -312,7 +312,7 @@ dialog::backdrop { background: #030b1cdb; backdrop-filter: blur(8px) }
   dd, dd:not(:first-of-type) { padding-block: 0 1rem; border: 0 }
   .terminal div { padding: .5rem .85rem }
   pre { padding: .9rem; font-size: .875rem }
-  pre code { word-break: break-all; text-wrap: balance }
+  pre code { text-wrap: balance }
   table { font-size: .875rem }
   td, th { padding: .7rem .18rem }
   footer { gap: 1rem 1.4rem; padding-block: 1.5rem }
@@ -328,7 +328,6 @@ dialog::backdrop { background: #030b1cdb; backdrop-filter: blur(8px) }
   .mast-row { column-gap: .6rem }
 }
 @media (prefers-reduced-motion: no-preference) {
-  html { scroll-behavior: smooth }
   .primary, .expand, .feature-nav a, .mast a { transition: color .2s, opacity .2s, background-color .2s, transform .21s cubic-bezier(.2,.76,.24,1) }
   .primary:hover { transform: translateY(-2px) }
   .enhanced .scene:not([hidden]), .enhanced .feature:not([hidden]) { animation: present .27s ease-out }

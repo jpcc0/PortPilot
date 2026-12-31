@@ -1,6 +1,6 @@
 # PortPilot architecture
 
-PortPilot 1.5 uses SwiftUI for the shared window and AppKit for the application lifecycle, status item, transient popover, menus and save panels. The [build scripts](build.md) invoke `swiftc` directly for Apple Silicon with a macOS 13 deployment target. The app uses system frameworks and has no package dependencies.
+PortPilot 1.6.0 uses SwiftUI for the shared window and AppKit for the application lifecycle, status item, transient popover, menus and save panels. The [build scripts](build.md) invoke `swiftc` directly for Apple Silicon with a macOS 13 deployment target. The app uses system frameworks and has no package dependencies.
 
 ```mermaid
 flowchart LR

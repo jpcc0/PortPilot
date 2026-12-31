@@ -70,7 +70,8 @@ function showFeature(active) {
   });
 }
 function resolveSection() {
-  const match = tabs.find(item => item.hash === location.hash);
+  const panel = document.getElementById(location.hash.slice(1))?.closest('.feature');
+  const match = tabs.find(item => item.hash.slice(1) === panel?.id);
   // A link to Explore (or another section) has no panel in its URL.
   // Remember the visible panel on that entry before switching tabs.
   const saved = tabs.find(item => item.hash === history.state?.feature);
@@ -110,6 +111,7 @@ const field = filter.querySelector('input');
 const rows = [...document.querySelectorAll('#commands tbody tr')];
 function normalize(value) {
   return value.toLowerCase().replace(/command|cmd/g, '⌘').replace(/option|alt/g, '⌥')
+    .replace(/escape/g, 'esc').replace(/enter/g, 'return').replace(/comma/g, ',')
     .replace(/control|ctrl/g, '⌃').replace(/shift/g, '⇧').replace(/-/g, '−').replace(/[+\s]/g, '')
     .replace(/[⌃⌥⇧⌘]+/g, keys => [...'⌃⌥⇧⌘'].filter(key => keys.includes(key)).join(''));
 }

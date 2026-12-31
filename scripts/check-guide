@@ -6,6 +6,7 @@ from html import unescape
 from html.parser import HTMLParser
 import os
 from pathlib import Path
+import plistlib
 import posixpath
 import re
 import subprocess
@@ -17,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LANDING = "docs/index.html"
 HELP = "docs/help/index.html"
 TASKS = {"install", "first-run", "ports", "changes", "trace", "troubleshooting",
-         "updates", "privacy", "appearance", "remove"}
+         "updates", "privacy", "appearance", "monitoring", "remove"}
 README_IDS = {"portpilot", "install-on-your-mac", "which-thunderbolt-port-should-i-use", "keep-readings-current",
               "try-the-two-minute-lab", "use-real-equipment", "follow-the-path", "find-the-interruption",
               "review-hardware-and-network-changes", "privacy-and-removal", "troubleshooting", "development"}
@@ -228,6 +229,24 @@ def check():
             errors.extend(doc.errors)
             pending.append(doc)
         return documents[path]
+
+    manifest = plistlib.loads((ROOT / "Resources/Info.plist").read_bytes())
+    version = manifest["CFBundleShortVersionString"]
+    build = manifest["CFBundleVersion"]
+    release = f"{version} (build {build})"
+    for path in ("README.md", "CHANGELOG.md", "docs/verification.md", LANDING, HELP):
+        if path not in files:
+            errors.append(f"missing {path} (check case)")
+            continue
+        content = (ROOT / path).read_text(encoding="utf-8")
+        if path in (LANDING, HELP):
+            versions = re.findall(r"(?:PortPilot |What’s new in |release notes for )(\d+\.\d+\.\d+)\b", content)
+            if not versions or any(v != version for v in versions):
+                errors.append(f"{path}: expected only PortPilot {version}, found {versions}")
+        if path != LANDING and release not in content:
+            errors.append(f"{path}: missing current release {release}")
+        if path == "docs/verification.md" and f"dist/PortPilot-{version}-macOS-arm64.zip" not in content:
+            errors.append(f"{path}: expected the {version} archive")
 
     for path in ("README.md", "docs/build.md", LANDING, HELP):
         if path not in files:

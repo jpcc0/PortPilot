@@ -10,7 +10,7 @@
   <link rel="canonical" href="https://jpcc0.github.io/PortPilot/help/">
   <link rel="icon" href="../site/icon.webp">
   <link rel="preload" href="../site/geist.woff" as="font" type="font/woff" crossorigin>
-  <link rel="stylesheet" href="../site/guide.css?v=4">
+  <link rel="stylesheet" href="../site/guide.css?v=5">
   <link rel="stylesheet" href="help.css">
   <script src="../site/common.js?v=4" defer></script>
   <script src="help.js" defer></script>
@@ -64,6 +64,7 @@
           </div>
           <div>
             <h2>Manage PortPilot</h2>
+            <a href="#monitoring">Monitor from the menu bar</a>
             <a href="#updates">Update the app</a>
             <a href="#privacy">Manage privacy and data</a>
             <a href="#remove">Remove PortPilot</a>
@@ -75,12 +76,12 @@
     <main id="articles" tabindex="-1">
       <article id="install" tabindex="-1" data-terms="install setup download terminal git command line tools requirements build failed before installation install failed compiler sdk">
         <h2>Install from source</h2>
-        <p>PortPilot 1.5.0 runs on <strong>Apple silicon with macOS 13 or later</strong>. Open Terminal and run <code>xcode-select -p</code> to check for a selected tools folder. If you need Apple’s Command Line Tools, run <code class="command">xcode-select --install</code> separately. Apple may require administrator approval. Wait for the installer to finish before continuing.</p>
-        <p><strong>Already have the folder?</strong> Skip the clone. From your trusted checkout, run <code>./scripts/setup --install</code> once. If the app already exists, follow the <a href="#updates">upgrade steps</a>.</p>
-        <p>For a new installation, paste these lines together in Terminal.</p>
+        <p>PortPilot 1.6.0 runs on <strong>Apple silicon with macOS 13 or later</strong>. Press ⌘Space, type <strong>Terminal</strong> and press Return. Run <code>xcode-select -p</code> to check for a selected tools folder. If you need Apple’s Command Line Tools, run <code class="command">xcode-select --install</code> separately. Apple may require administrator approval. Wait for the installer to finish before continuing.</p>
+        <p><strong>Already have the folder?</strong> Skip the clone. <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/troubleshooting.md#portpilot-already-exists">Open your trusted checkout in Terminal</a> and run <code>./scripts/setup --install</code> once. If the app already exists, follow the <a href="#updates">upgrade steps</a>.</p>
+        <p>For a new installation, paste these lines together in Terminal and press Return. The first build can take several minutes.</p>
         <div class="terminal">
           <div>Terminal <button class="copy" hidden>Copy commands</button></div>
-          <pre role="region" aria-label="Installation commands" tabindex="0"><code>git clone https://github.com/jpcc0/PortPilot.git &amp;&amp;
+          <pre role="region" aria-label="Installation commands" tabindex="0"><code>git clone https://github.com/<wbr>jpcc0/PortPilot.git &amp;&amp;
 cd PortPilot &amp;&amp;
 ./scripts/setup --install</code></pre>
         </div>
@@ -89,14 +90,15 @@ cd PortPilot &amp;&amp;
         <a class="more" href="#first-run">Save your first setup →</a>
       </article>
 
-      <article id="first-run" tabindex="-1" data-terms="first launch start connection setup save baseline spotlight menu bar default route">
+      <article id="first-run" tabindex="-1" data-terms="first launch start connection setup save baseline spotlight no default route interface select adapter keyboard shortcut command palette">
         <h2>Save your first setup</h2>
         <ol>
-          <li>In <strong>Connection</strong>, check the interface and local address. <strong>Default route</strong> shows where traffic normally goes. <strong>Inspecting</strong> shows the interface you’re viewing. The menu bar follows the default even when you inspect a different interface.</li>
+          <li>In <strong>Connection</strong>, check the interface and local address. <strong>Default route</strong> shows where traffic normally goes. <strong>Inspecting</strong> shows the interface you’re viewing. If no default route appears, check Wi-Fi or Ethernet and refresh.</li>
+          <li>Checking a dock? In <strong>Devices</strong>, select its Ethernet adapter and look for the interface name in <strong>Overview</strong>. If reported, choose that name in the upper-left menu in <strong>Workspace → Network</strong> (⌥⌘2). Return to <strong>Connection</strong> and confirm <strong>Inspecting</strong> names the adapter.</li>
           <li>While the setup works, choose <strong>Save this setup</strong> (⌘S), name the environment and choose <strong>Save</strong>. You can now compare the dated <strong>Saved</strong> reference with <strong>Current</strong>.</li>
         </ol>
         <p><strong>No reading yet?</strong> Wait for the first local check. If you see <strong>Check missed</strong>, <a href="#troubleshooting">retry the check</a> before saving.</p>
-        <p>Press <strong>⇧⌘P</strong> for <strong>Go to…</strong>. Try “fast port” or “appearance”. Use the arrow keys to select, Return to open or Escape to cancel.</p>
+        <p>Press <strong>⇧⌘P</strong> for <strong>Go to…</strong>. Try “fast port” or “appearance”. Use the arrow keys to select, Return to open or Escape to cancel. <a href="../#shortcuts">Search keyboard shortcuts</a>.</p>
         <p>To practice without changing live history, choose <strong>Workspace → Try sample lab</strong>. The lab uses simulated readings in memory and skips controller and Keychain access. Choose <strong>Use this Mac</strong> to resume live monitoring.</p>
         <section id="login" tabindex="-1" data-terms="login startup sign in start automatically login items">
           <h3>Open PortPilot at login</h3>
@@ -213,9 +215,21 @@ cd PortPilot &amp;&amp;
         <a class="more" href="#changes">Verify a change with fresh readings →</a>
       </article>
 
-      <article id="updates" tabindex="-1" data-terms="update upgrade already installed version existing copy checkout rebuild">
+      <article id="monitoring" tabindex="-1" data-terms="menu bar route details monitor background auto refresh interval clock activity replay pause rates">
+        <h2>Monitor from the menu bar</h2>
+        <p>Click the port icon in the menu bar. Check the <strong>Default route</strong> and observation time. The menu follows the default even when you inspect another adapter in the window. Expand <strong>Route details</strong> to check for separate IPv4 and IPv6 routes.</p>
+        <ul>
+          <li>Choose <strong>Show route</strong> to open the current route in Connection. If a difference appears, choose <strong>Review changes</strong>. A <strong>Historical</strong> entry opens an earlier event in Timeline.</li>
+          <li>Choose <strong>Settings… → Refresh this Mac</strong> to change the 30-second interval. Local checks continue with the window closed. Thunderbolt reports and controller reads run on request.</li>
+          <li>To catch a dropout, select an interface in <strong>Network</strong> and choose <strong>Activity → Enable replay</strong>. The menu now lets you pause, resume or clear the recording. <a href="../#replay">Learn to read a replay</a>.</li>
+        </ul>
+        <p>Choose <strong>Open PortPilot</strong> to return to the window or <strong>Quit</strong> to stop monitoring. To start again when you sign in, enable <a href="#login">Open PortPilot at login</a>.</p>
+        <a class="more" href="https://github.com/jpcc0/PortPilot/blob/main/docs/monitoring.md">Check reading times and freshness →</a>
+      </article>
+
+      <article id="updates" tabindex="-1" data-terms="update upgrade already installed version existing copy checkout rebuild release notes changelog">
         <h2>Update the app</h2>
-        <p>Check <strong>PortPilot → About PortPilot</strong>. Back up your <a href="#privacy">local history</a>, choose <strong>Quit PortPilot</strong>, then update and review your trusted source checkout. In Terminal, open that project folder.</p>
+        <p>Check <strong>PortPilot → About PortPilot</strong> and review the <a href="https://github.com/jpcc0/PortPilot/blob/main/CHANGELOG.md">release notes for 1.6.0 (build 9)</a>. Choose <strong>Quit PortPilot</strong>, back up your <a href="#privacy">local history</a> and <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/troubleshooting.md#update-an-existing-copy">update the source folder safely</a>. Review the changes before running setup in that folder.</p>
         <ul>
           <li><strong>Installed from source?</strong> Run <code>./scripts/setup --upgrade</code> to replace an older local build in <code>~/Applications/PortPilot.app</code>.</li>
           <li><strong>Running from the checkout?</strong> Run <code>./scripts/setup</code> to rebuild and open the temporary copy. It can’t register for login.</li>
