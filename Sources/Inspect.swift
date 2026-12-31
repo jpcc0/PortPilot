@@ -186,7 +186,13 @@ struct PortCheck: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
-            Text("Compare two connections").font(.headline)
+            HStack {
+                Text("Compare two connections").font(.headline)
+                Spacer()
+                Button { app.openThunderbolt() } label: {
+                    Label("Thunderbolt ports", systemImage: "bolt.fill")
+                }.buttonStyle(.link)
+            }
             if app.reference != nil {
                 Text("A recorded · " + (app.unplugged ? (app.replugged == nil ? "Waiting for one matching accessory" : "Check the reconnected accessory") : "Waiting for disconnect"))
                 if let candidate = app.journal.record(app.replugged), candidate.id != record.id {

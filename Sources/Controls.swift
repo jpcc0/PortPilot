@@ -200,6 +200,9 @@ struct QuickView: View {
                             Label("Security", systemImage: "shield")
                         }
                     }.buttonStyle(.link)
+                    Button { app.openThunderbolt() } label: {
+                        Label("Compare Thunderbolt ports", systemImage: "bolt.fill")
+                    }.buttonStyle(.link)
                     Text("Recent changes").font(.callout.weight(.semibold)).foregroundColor(.secondary)
                     ForEach(recent) { event in
                         Button { app.navigate(event.recordID, to: .changes) } label: {

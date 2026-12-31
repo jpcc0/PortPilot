@@ -1,9 +1,11 @@
 # PortPilot architecture
 
-PortPilot 1.4 uses SwiftUI for the shared window and AppKit for the application lifecycle, status item, transient popover, menus and save panels. The [build scripts](build.md) invoke `swiftc` directly for Apple Silicon with a macOS 13 deployment target. The app uses system frameworks and has no package dependencies.
+PortPilot 1.5 uses SwiftUI for the shared window and AppKit for the application lifecycle, status item, transient popover, menus and save panels. The [build scripts](build.md) invoke `swiftc` directly for Apple Silicon with a macOS 13 deployment target. The app uses system frameworks and has no package dependencies.
 
 ```mermaid
 flowchart LR
+    Profiler[Thunderbolt and USB4 report] --> Ports[Host port comparison]
+    Ports --> UI
     USB[IOKit and Disk Arbitration] --> Journal[Hardware journal]
     Mac[Local configuration] --> Link[Network review]
     Extra[Optional reports and APIs] --> Link
@@ -19,7 +21,7 @@ flowchart LR
     Activity --> UI
 ```
 
-[The window](../Sources/Window.swift) hosts a split view. [The sidebar](../Sources/Navigation.swift) keeps Connection, Devices, Changes and Inventory accessible. The active environment and reference date stay in view. [The menu bar](../Sources/Controls.swift) summarizes the default interface, address, negotiated link, a change and grouped accessories. The default interface can differ from the link selected for inspection. Closing the window leaves the local monitor running.
+[The window](../Sources/Window.swift) hosts a split view. [The sidebar](../Sources/Navigation.swift) keeps Connection, Devices, Thunderbolt, Changes and Inventory accessible. The active environment and reference date stay in view. [The menu bar](../Sources/Controls.swift) summarizes the default interface, address, negotiated link, a change and grouped accessories. The default interface can differ from the link selected for inspection. Closing the window leaves the local monitor running.
 
 ## Refresh and expiry
 
@@ -33,6 +35,12 @@ The app treats a failed reading as historical immediately. A reading that exceed
 2. [Journal](../Sources/History.swift) matches a continuing registry entry first. For reconnects it considers available descriptors, a keyed serial digest, upstream hardware, route and functions. A composite device keeps its interfaces. Children of a hub have separate records. Duplicate or absent identifiers reduce confidence. Copied descriptors can be indistinguishable from the original.
 3. [Rules](../Sources/Rules.swift) compare a branch with an approved revision. Keyboard findings need appropriate boot-interface or HID usage metadata. Generic HID stays generic. The notification gate groups findings by root and suppresses repeats for a connection and revision. Acknowledgement, a mute and an approval have different effects.
 4. Approval copies the selected branch and retains previous revisions. Revocation retires applicable arrangements together. Observing a device never grants approval. An A/B check holds the first reading in memory. The guided port label requires a disconnect and one matching return. It labels an observed route without guessing a physical location.
+
+## Thunderbolt ports
+
+The [workspace](../Sources/ThunderboltRoom.swift) owns the lifetime of a [session](../Sources/ThunderboltSession.swift) separate from the monitoring timer. The [reader](../Sources/ThunderboltReader.swift) runs the fixed System Information command on a serial background queue with a 12-second deadline and a 4 MiB output cap. Closing the view, switching modes or sleeping invalidates in-flight results. A failed check clears the previous suggestion. The simulator uses fixtures without querying the host.
+
+The [parser](../Sources/Thunderbolt.swift) considers only top-level host receptacles. It sorts by the reported port ID and bus number and compares explicit limits on idle ports, preserving ties. The index in a receptacle key is local to its bus. A match requires a stable set of ports and exactly one transition from idle to connected. The [model guide](../Sources/ThunderboltGuide.swift) describes groups of sockets using Apple's model identifiers. Only confirmed labels persist in the existing journal under a separate host port key. No schema migration is needed.
 
 ## Network evidence
 

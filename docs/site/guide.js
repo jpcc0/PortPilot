@@ -1,7 +1,7 @@
 const root = document.documentElement;
 const mast = document.querySelector('.mast');
 const menu = mast.querySelector('.menu');
-const narrow = matchMedia('(max-width: 780px)');
+const narrow = matchMedia('(max-width: 840px)');
 function setMenu(open) {
   mast.classList.toggle('open', open);
   menu.setAttribute('aria-expanded', String(open));
@@ -30,15 +30,33 @@ document.addEventListener('keydown', event => {
   }
 });
 
-const steps = [...document.querySelectorAll('[data-scene]')];
-function selectScene(step) {
-  for (const item of steps) {
-    item.setAttribute('aria-pressed', String(item === step));
-    document.getElementById(item.getAttribute('aria-controls')).hidden = item !== step;
+// Both examples leave their explanations visible when scripts are disabled.
+function setupExample(selector) {
+  const buttons = document.querySelectorAll(selector);
+  function select(active) {
+    for (const button of buttons) {
+      button.setAttribute('aria-pressed', String(button === active));
+      document.getElementById(button.getAttribute('aria-controls')).hidden = button !== active;
+    }
   }
+  for (const button of buttons) {
+    button.disabled = false;
+    button.addEventListener('click', () => select(button));
+  }
+  select(document.querySelector(selector + '[aria-pressed=true]'));
 }
-steps.forEach(step => step.addEventListener('click', () => selectScene(step)));
-selectScene(steps[0]);
+setupExample('[data-scene]');
+setupExample('.bolt-ports button');
+
+const portLabels = document.querySelector('#bolt-labels');
+function updatePortLabels() {
+  for (const name of document.querySelectorAll('.bolt-place')) name.hidden = !portLabels.checked;
+  for (const bus of document.querySelectorAll('.bolt-bus')) bus.hidden = portLabels.checked;
+}
+portLabels.addEventListener('change', updatePortLabels);
+portLabels.closest('label').hidden = false;
+document.querySelector('.bolt-hint').hidden = false;
+updatePortLabels();
 
 // Old guide URLs open their matching feature, with the switcher still in view.
 const tabs = [...document.querySelectorAll('.feature-nav a')];

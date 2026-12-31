@@ -4,9 +4,11 @@ import UserNotifications
 enum Workspace: String, CaseIterable, Identifiable {
     case devices = "Devices", network = "Network", security = "Security", places = "Environments", timeline = "Timeline"
     case connection = "Connection", changes = "Changes", directory = "Inventory"
+    case thunderbolt = "Thunderbolt"
     var id: String { rawValue }
     var symbol: String {
         switch self {
+        case .thunderbolt: return "bolt.fill"
         case .directory: return "list.bullet.rectangle"
         case .connection: return "point.3.connected.trianglepath.dotted"
         case .changes: return "arrow.left.arrow.right"

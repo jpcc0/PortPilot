@@ -23,6 +23,7 @@ struct PilotWindow: View {
     }
     @ViewBuilder var content: some View {
         switch app.room {
+        case .thunderbolt: ThunderboltRoom(app: app, session: app.thunderbolt)
         case .directory: DirectoryRoom(app: app, network: net)
         case .connection, .changes: ConnectionRoom(app: app, net: net)
         case .devices: hardware

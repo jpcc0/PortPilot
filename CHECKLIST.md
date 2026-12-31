@@ -35,3 +35,10 @@ Use [the verification checklist](docs/verification.md) for current build command
 - [x] Show last successful checks and unavailable sources without changing approvals.
 - [x] Verify login registration, the installed app, local traffic counters and idle behavior.
 - [x] Capture and check the entire sample gallery, guide and package before publishing.
+
+## PortPilot 1.5.0
+
+- [x] Compare idle Thunderbolt limits separately from connected link speeds and flag ties or missing data.
+- [x] Match a newly connected device to a Mac socket and save its user-confirmed label locally.
+- [x] Add a simulated Mac, hardware guide, reader and parser tests, keyboard shortcut and interactive website example.
+- [ ] Complete [physical port checks](docs/verification.md#thunderbolt-ports) on supported Macs.
