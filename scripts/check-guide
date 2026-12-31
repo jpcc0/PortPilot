@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""Check the repository guide and static Pages site offline, using only the standard library."""
+
+from collections import deque
+from html import unescape
+from html.parser import HTMLParser
+import os
+from pathlib import Path
+import posixpath
+import re
+import sys
+from urllib.parse import unquote, urljoin, urlsplit
+
+
+ROOT = Path(__file__).resolve().parents[1]
+LANDING = "docs/index.html"
+PAGES_HOST = "jpcc0.github.io"
+PREFIX = "/PortPilot/"
+INSTALL = [
+    "git clone https://github.com/jpcc0/PortPilot.git",
+    "cd PortPilot",
+    "./scripts/setup --install",
+]
+
+
+# Quoted or bare url(), plus the string form of @import.
+CSS_URL = re.compile(r"""(?:\burl\(\s*|@import\s+(?=["']))(?:"([^"]+)"|'([^']+)'|([^\s)'"]+))""", re.I)
+
+
+def css_links(text, line=1):
+    text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m[0].count("\n"), text, flags=re.S)
+    for match in CSS_URL.finditer(text):
+        url = next(value for value in match.groups() if value)
+        yield line + text.count("\n", 0, match.start()), url
+
+
+class Document(HTMLParser):
+    def __init__(self, path):
+        super().__init__()
+        self.path = path
+        self.ids = set()
+        self.links = deque()
+        self.errors = []
+        self.blocks = []
+        self.pre = self.style = self.login_flag = False
+        self.code = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = {key: value or "" for key, value in attrs}
+        line = self.getpos()[0]
+        if "id" in attrs:
+            name = attrs["id"]
+            if name in self.ids:
+                self.errors.append(f"{self.path}:{line}: duplicate id {name!r}")
+            self.ids.add(name)
+        for key in ("href", "xlink:href", "src", "poster"):
+            if attrs.get(key):
+                self.links.append((line, attrs[key]))
+        if "srcset" in attrs:
+            for candidate in re.finditer(r"(?:^|,\s*)(\S+?)(?=\s|,\s|$)", attrs["srcset"]):
+                self.links.append((line, candidate[1]))
+        if tag == "meta" and attrs.get("property") in ("og:image", "og:url"):
+            self.links.append((line, attrs.get("content", "")))
+        for key in ("aria-controls", "aria-labelledby", "aria-describedby", "for"):
+            for name in attrs.get(key, "").split():
+                self.links.append((line, "#" + name))
+        for key in ("style", "fill", "stroke", "filter"):
+            if key in attrs:
+                self.links.extend(css_links(attrs[key], line))
+        if tag == "pre":
+            self.pre = True
+        if tag == "code" and self.pre:
+            self.code = []
+        if tag == "span" and attrs.get("id") == "login-flag":
+            self.login_flag = True
+        if tag == "style":
+            self.style = True
+
+    def handle_data(self, data):
+        if self.code is not None:
+            # Match the copy button's textContent. Spans and wbr add no whitespace.
+            if not (self.login_flag and data.strip() == "--login"):
+                self.code.append(data)
+        if self.style:
+            self.links.extend(css_links(data, self.getpos()[0]))
+
+    def handle_endtag(self, tag):
+        if tag == "code" and self.code is not None:
+            self.blocks.append("".join(self.code))
+            self.code = None
+        if tag == "pre":
+            self.pre = False
+        if tag == "span":
+            self.login_flag = False
+        if tag == "style":
+            self.style = False
+
+
+# Markdown destinations may be angle-bracketed, escaped or contain parentheses.
+DEST = r"""(?:<(?P<angle>[^>\n]+)>|(?P<plain>(?:\\.|[^\s()\\]|\([^()\n]*\))+))"""
+INLINE = re.compile(r"\(\s*" + DEST + r"""(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)""")
+DEFINITION = re.compile(r"^ {0,3}\[([^\]]+)\]:\s*" + DEST)
+
+
+def destination(match):
+    return unescape(re.sub(r"\\([()\\])", r"\1", match["angle"] or match["plain"]))
+
+
+def markdown(doc, text):
+    # Separate fenced examples from prose before reading links or embedded HTML.
+    body, block, refs = [], [], {}
+    fence = None
+    for line in text.splitlines():
+        body.append("")
+        if fence:
+            if re.fullmatch(r" {0,3}" + fence[0] + "{%d,}\\s*" % len(fence), line):
+                if language in ("", "sh", "bash", "shell", "zsh"):
+                    doc.blocks.append("\n".join(block))
+                fence = None
+            else:
+                block.append(line)
+        elif opening := re.match(r"^ {0,3}(`{3,}|~{3,})\s*(\w*)", line):
+            fence, language = opening.groups()
+            block = []
+        elif not line.startswith(("    ", "\t")):
+            body[-1] = line
+
+    def blank(match):
+        return "\n" * match[0].count("\n")
+
+    prose = re.sub(r"<!--.*?-->", blank, "\n".join(body), flags=re.S)
+    for heading in re.findall(r"^ {0,3}#{1,6}[ \t]+(.+)$", prose, re.M):
+        title = re.sub(r"<[^>]+>|\]\([^)]*\)", "", unescape(heading))
+        base = re.sub(r"[^\w -]", "", title.strip().lower()).replace(" ", "-")
+        slug, index = base, 0
+        while slug in doc.ids:
+            index += 1
+            slug = f"{base}-{index}"
+        doc.ids.add(slug)
+
+    prose = re.sub(r"(`+)(?!`).*?(?<!`)\1(?!`)", blank, prose, flags=re.S)
+    doc.feed(prose)  # Raw HTML images, anchors and IDs in Markdown.
+    lines = prose.splitlines()
+    for line in lines:
+        if match := DEFINITION.match(line):
+            refs[match[1].casefold()] = destination(match)
+    for number, line in enumerate(lines, 1):
+        if DEFINITION.match(line):
+            continue
+        # Pair brackets so nested linked images, escaped brackets and ordinary
+        # parenthesized prose do not get confused with a link destination.
+        stack = []
+        for token in re.finditer(r"\\.|[\[\]]", line):
+            if token[0] == "[":
+                stack.append(token.end())
+            elif token[0] == "]" and stack:
+                label = line[stack.pop():token.start()]
+                rest = line[token.end():]
+                if match := INLINE.match(rest):
+                    doc.links.append((number, destination(match)))
+                else:
+                    ref = re.match(r"\[([^\]]*)\]", rest)
+                    key = (ref[1] if ref and ref[1] else label).casefold()
+                    if key in refs:
+                        doc.links.append((number, refs[key]))
+
+
+def installation(doc):
+    for block in doc.blocks:
+        lines = [line.strip() for line in block.strip().splitlines()]
+        # The landing page copies the first pre code. Two recognizable lines
+        # identify the README block even when one command has changed.
+        if doc.path == LANDING or len(set(lines).intersection(INSTALL)) >= 2:
+            return lines
+    return []
+
+
+def resolve(source, link):
+    """Map Pages routes and GitHub file links to checkout paths. Never fetch a URL."""
+    if source.startswith("docs/") and not source.endswith(".md"):
+        link = urljoin(f"https://{PAGES_HOST}{PREFIX}{source[5:]}", link)
+    url = urlsplit(link)
+    path, fragment = unquote(url.path), unquote(url.fragment)
+    if url.hostname == PAGES_HOST:
+        # Normalize on the deployed site before translating into checkout paths.
+        path = posixpath.normpath(path) + ("/" if path.endswith("/") else "")
+        if not path.startswith(PREFIX):
+            raise ValueError(f"outside the {PREFIX} deployment prefix")
+        target = "docs/" + path[len(PREFIX):]
+    elif url.hostname == "github.com":
+        if path.rstrip("/") == "/jpcc0/PortPilot":
+            return "README.md", fragment
+        match = re.fullmatch(r"/jpcc0/PortPilot/(?:blob|tree)/main/(.+)", path)
+        if not match:
+            return None
+        target = posixpath.normpath(match[1])
+    elif url.scheme or url.netloc:
+        return None
+    else:
+        target = posixpath.normpath(posixpath.join(posixpath.dirname(source), path)) if path else source
+        target = target.lstrip("/")
+    if path.endswith("/"):
+        target = posixpath.join(target, "index.html")
+    return target, fragment
+
+
+def check():
+    # Enumerate actual names so even a case-insensitive Mac catches a Pages 404.
+    files = set()
+    for folder, dirs, names in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if d not in (".git", ".build", "dist")]
+        for name in names:
+            file = Path(folder) / name
+            if not file.is_symlink() and file.is_file():
+                files.add(file.relative_to(ROOT).as_posix())
+
+    errors, documents, pending = [], {}, deque()
+
+    def read(path):
+        if path not in documents:
+            doc = documents[path] = Document(path)
+            text = (ROOT / path).read_text(encoding="utf-8")
+            if path.endswith(".md"):
+                markdown(doc, text)
+            elif path.endswith(".css"):
+                doc.links.extend(css_links(text))
+            else:
+                doc.feed(text)
+            doc.close()
+            errors.extend(doc.errors)
+            pending.append(doc)
+        return documents[path]
+
+    for path in ("README.md", LANDING):
+        if path not in files:
+            errors.append(f"missing {path} (check case)")
+            continue
+        lines = installation(read(path))
+        if lines != INSTALL:
+            errors.append(f"{path}: expected default installation commands {INSTALL!r}, found {lines!r}")
+
+    # Discover help pages as they land, including pages not yet linked from index.
+    for path in sorted(files):
+        if path.startswith("docs/") and path.endswith(".html"):
+            read(path)
+    count = 0
+    while pending:
+        doc = pending.popleft()
+        scripts = set()
+        while doc.links:
+            line, link = doc.links.popleft()
+            try:
+                result = resolve(doc.path, link)
+                if not result:
+                    continue
+                target, fragment = result
+                count += 1
+                if target not in files and target + "/index.html" in files:
+                    target += "/index.html"
+                if target not in files:
+                    raise ValueError(f"missing {target!r} (check case)")
+                if target.endswith((".html", ".svg", ".md", ".css")):
+                    other = read(target)
+                    if fragment and fragment not in other.ids:
+                        raise ValueError(f"missing #{fragment} in {target}")
+                if target.endswith(".js") and target not in scripts:
+                    # The theme switch assigns literal image URLs relative to
+                    # the page. No JavaScript or installation commands are run.
+                    scripts.add(target)
+                    script = (ROOT / target).read_text(encoding="utf-8")
+                    for expr in re.findall(r"\.src\s*=\s*([^;]+)", script):
+                        for asset in re.findall(r"""['"]([^'"]+)['"]""", expr):
+                            doc.links.append((line, asset))
+            except ValueError as error:
+                errors.append(f"{doc.path}:{line}: {link!r}: {error}")
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
+        return 1
+    print(f"Verified {count} local guide references in {len(documents)} files and the default installation commands")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(check())
