@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
+# Clang embeds the absolute module cache path, including any checkout symlinks.
+cd -P "$(dirname "$0")/.."
 if [[ $# -gt 1 || (${1:-} != "" && ${1:-} != --check) ]]; then
     echo 'Usage: ./scripts/media [--check]' >&2
     exit 2

@@ -93,6 +93,10 @@ enum AppearanceTests {
         #else
         precondition(current.finish == .regularMaterial)
         #endif
+        if let expected = ProcessInfo.processInfo.environment["PORTPILOT_EXPECT_FINISH"] {
+            precondition(String(describing: current.finish) == expected,
+                         "Expected \(expected) but got \(current.finish). Check SwiftUI SDK support and the build probe.")
+        }
         print("PASS appearance defaults, suite isolation, live changes, restore, accessibility and availability (\(current.finish))")
         if CommandLine.arguments.contains("--appearance-check") { checkWindow() }
     }

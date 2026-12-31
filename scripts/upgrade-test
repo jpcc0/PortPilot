@@ -1,7 +1,8 @@
 #!/bin/bash
 # Use signed synthetic Mach-O fixtures and a private HOME. Never open the installed app.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+# Clang embeds the absolute module cache path, including any checkout symlinks.
+cd -P "$(dirname "$0")/.."
 mkdir -p .build/cache
 work=$(mktemp -d "$PWD/.build/upgrade check.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT

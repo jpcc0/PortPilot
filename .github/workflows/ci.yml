@@ -28,3 +28,17 @@ jobs:
       - run: ./scripts/media --check
       - run: ./scripts/build release
       - run: .build/release/PortPilot.app/Contents/MacOS/PortPilot --smoke
+
+  liquid-glass:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Exercise native Liquid Glass and window appearance
+        run: |
+          xcrun --sdk macosx --show-sdk-version
+          PORTPILOT_EXPECT_FINISH=glass ./scripts/test --appearance-check
+      - name: Exercise the compile-time fallback on the same Mac
+        run: PORTPILOT_DISABLE_GLASS=1 PORTPILOT_EXPECT_FINISH=regularMaterial ./scripts/test
