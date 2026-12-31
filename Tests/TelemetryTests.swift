@@ -206,14 +206,15 @@ private func testNetworkConsent() {
 func testLiveTelemetry() throws {
     // A pending queue delivery must not retain its watcher across a restart.
     var watch: NetworkWatch? = NetworkWatch()
-    weak var released = watch
+    let isReleased = { [weak watch] in watch == nil }
+    precondition(!isReleased())
     watch?.start {}
     watch?.schedule()
     watch?.stop()
     watch?.start {}
     watch?.schedule()
     watch = nil
-    precondition(released == nil)
+    precondition(isReleased())
     let review = NetworkReview()
     review.enter(demo: false, preferred: nil, persist: false)
     review.pause()
