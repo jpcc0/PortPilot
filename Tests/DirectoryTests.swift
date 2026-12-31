@@ -36,6 +36,18 @@ func testDirectory() throws {
     let first = DirectoryIndex.deviceKey(inventory, inventory.map.nodes[2])
     let second = DirectoryIndex.deviceKey(cluster, cluster.map.nodes[2])
     precondition(first != second)
+    let required = Requirement(kind: .device, device: first)
+    let model = Pilot()
+    for status in ["Disconnected", "Disabled", "Stopped", "Inactive"] {
+        var report = labMap
+        report.nodes[2].availability = status
+        var isolated = ReviewContext()
+        isolated.environmentID = context.environmentID
+        isolated.retain(report)
+        let devices = DirectoryIndex(context: isolated, now: when)
+        let check = Readiness(required, app: model, index: devices)
+        precondition(check.result == .changed, "Readiness marked \(status) as \(check.result)")
+    }
     let index = DirectoryIndex(context: context, now: when)
     let entry = index[first]!
     precondition(index.entries.count == 4 && entry.current && entry.socket?.name == "06")
@@ -281,6 +293,18 @@ private func testLargeTrace() throws {
         state.associations.append(.init(first: DirectoryIndex.deviceKey(cluster, hosts.nodes[2 * i - 1]),
                                         second: DirectoryIndex.deviceKey(lab, clients.nodes[i + 1]), date: now))
     }
+    let device = Requirement(kind: .device, device: starts[0])
+    let usb = Requirement(kind: .device, device: DirectoryIndex.hardwareKey(UUID()))
+    precondition(ReadinessRequest(state, rules: [usb], now: now) == nil)
+    let request = ReadinessRequest(state, rules: [usb, device], now: now)!
+    precondition(request.revision == Set([cluster.id, lab.id]))
+    precondition(ReadinessRequest(state, rules: [device], now: now.addingTimeInterval(900))?.revision == request.revision)
+    precondition(ReadinessRequest(state, rules: [device], now: now.addingTimeInterval(901)) == nil)
+    var replaced = state
+    replaced.sources[0].id = UUID()
+    precondition(ReadinessRequest(replaced, rules: [device], now: now)?.revision != request.revision)
+    replaced.begin(state.environmentID)
+    precondition(ReadinessRequest(replaced, rules: [device], now: now) == nil)
     let begin = DispatchTime.now().uptimeNanoseconds
     let index = DirectoryIndex(context: state, now: now)
     let built = DispatchTime.now().uptimeNanoseconds

@@ -38,7 +38,7 @@ func testMonitoring() {
     model.simulateRefresh(1)
     precondition(model.network.current == nil && model.network.stale && model.network.observed == first)
     precondition(model.connectionChanges.isEmpty && model.checkStatus == nil && model.network.baseline?.id == saved.id)
-    precondition(!model.readiness.contains { $0.requirement.kind == .wired && $0.result == .passed })
+    precondition(!model.readiness(index: nil).contains { $0.requirement.kind == .wired && $0.result == .passed })
     model.simulateRefresh(2)
     precondition(!model.network.stale && model.network.current?.link.media == "100 Mb/s")
     model.simulateRefresh(3)

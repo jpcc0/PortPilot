@@ -64,11 +64,12 @@ struct Readiness: Identifiable {
                 }
                 result = device.review ? .unknown : .passed
                 reason = device.name + " · USB"
-            } else if let entry = index?.entries.first(where: { $0.id == rule.device }), entry.current, !entry.ambiguous {
-                switch entry.station.availability?.lowercased() {
-                case "offline", "not ready", "down", "failed", "unavailable": result = .changed
-                case "unknown": result = .unknown
-                default: result = .passed
+            } else if let id = rule.device, let entry = index?[id], entry.current, !entry.ambiguous {
+                let status = entry.station.availability?.lowercased() ?? ""
+                if PortMap.isOffline(status) || ["not ready", "failed", "unavailable"].contains(status) {
+                    result = .changed
+                } else {
+                    result = status == "unknown" ? .unknown : .passed
                 }
                 reason = (entry.reading.map.provider ?? "Report") + " · " + (entry.station.availability ?? "Listed in inventory")
             } else {
@@ -89,13 +90,31 @@ extension Pilot {
         book.context?.requirements[context.key] = rules
         persistBook()
     }
-    var readiness: [Readiness] {
-        guard let context = book.context, !requirements.isEmpty else { return [] }
-        var relevant = context
-        relevant.sources = context.currentReadings
-        let index = requirements.contains(where: { $0.kind == .device }) ?
-            DirectoryIndex(context: relevant, now: network.clock) : nil
-        return requirements.map { Readiness($0, app: self, index: index) }
+    func readiness(index: DirectoryIndex?) -> [Readiness] {
+        requirements.map { Readiness($0, app: self, index: index) }
+    }
+}
+
+// Only immutable current readings affect device checks. Never reuse an index
+// across a replacement, expiry or session change, even while the worker runs.
+struct ReadinessRequest {
+    let context: ReviewContext
+    let now: Date
+    var revision: Set<UUID> { Set(context.sources.map(\.id)) }
+
+    init?(_ context: ReviewContext?, rules: [Requirement], now: Date) {
+        guard let context, rules.contains(where: {
+            $0.kind == .device && $0.device?.hasPrefix("usb-") == false
+        }) else { return nil }
+        let readings = context.currentReadings.filter { $0.date == $0.map.date && !$0.map.isOld(at: now) }
+        guard !readings.isEmpty else { return nil }
+        self.context = ReviewContext(environmentID: context.environmentID, sessionID: context.sessionID, sources: readings)
+        self.now = now
+    }
+
+    func build() async -> DirectoryIndex {
+        let worker = Task.detached(priority: .userInitiated) { DirectoryIndex(context: context, now: now) }
+        return await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
     }
 }
 
@@ -103,8 +122,10 @@ struct ReadinessView: View {
     @ObservedObject var app: Pilot
     @ObservedObject var net: NetworkReview
     @State private var expanded = false
+    @State private var loaded: (revision: Set<UUID>, index: DirectoryIndex)?
     var body: some View {
-        let items = app.readiness
+        let request = ReadinessRequest(app.book.context, rules: app.requirements, now: net.clock)
+        let items = app.readiness(index: loaded?.revision == request?.revision ? loaded?.index : nil)
         let needed = items.filter { !$0.requirement.optional }
         let passed = needed.filter { $0.result == .passed }.count
         let unknown = needed.filter { $0.result == .unknown }.count
@@ -177,6 +198,13 @@ struct ReadinessView: View {
                 }
             }
         }
+        .task(id: request?.revision) {
+            guard let request else { loaded = nil; return }
+            guard loaded?.revision != request.revision else { return }
+            let index = await request.build()
+            guard !Task.isCancelled else { return }
+            loaded = (request.revision, index)
+        }
     }
     func add(_ rule: Requirement) {
         if !app.requirements.contains(where: { $0.kind == rule.kind && $0.device == rule.device }) {
@@ -199,12 +227,14 @@ struct ReadinessView: View {
                 app.go(.directory)
             }
         case .nodes:
-            if let context = app.book.context, let entry = DirectoryIndex(context: context, now: net.clock).entries.first(where: {
-                $0.current && $0.station.role == "kubernetes node" && (rule.device == nil || rule.device == $0.reading.scope)
-            }) {
-                app.highlightedDevice = entry.id
+            for reading in app.book.context?.currentReadings ?? [] where rule.device == nil || rule.device == reading.scope {
+                guard reading.date == reading.map.date, !reading.map.isOld(at: net.clock),
+                      let node = reading.map.nodes.first(where: { $0.role == "kubernetes node" }) else { continue }
+                app.highlightedDevice = DirectoryIndex.deviceKey(reading, node)
                 app.go(.directory)
-            } else { app.openPage(.providers) }
+                return
+            }
+            app.openPage(.providers)
         }
     }
 }

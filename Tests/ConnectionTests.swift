@@ -55,7 +55,7 @@ func testLab() throws {
     pilot.start(demonstration: true)
     let network = pilot.network
     pilot.tryLab(changed: false)
-    precondition(pilot.readiness.map(\.result) == [.passed, .passed, .passed, .passed])
+    precondition(pilot.readiness(index: nil).map(\.result) == [.passed, .passed, .passed, .passed])
     precondition(pilot.book.context?.associations.count == 4)
     let approved = pilot.activePlace!
     let first = try JSONEncoder().encode(approved)
@@ -71,7 +71,7 @@ func testLab() throws {
     precondition(latest?.date == cached.infrastructure?.date, "Late pages cannot replace newer observations")
     precondition(initial.mac == "07" && initial.jacks.count == 16 && initial.jacks.filter(\.up).count == 8)
     network.simulate(.slowMove)
-    precondition(pilot.readiness[2].result == .changed)
+    precondition(pilot.readiness(index: nil)[2].result == .changed)
     precondition(pilot.connectionChanges.map(\.field).sorted() == ["Ethernet media", "Reported switch port"])
     precondition(PortFace(pilot.connection!)?.mac == "14" && pilot.connection?.link.media == "100 Mb/s")
     pilot.portFocus = .station("nas")
@@ -97,7 +97,7 @@ func testLab() throws {
     dense.infrastructure?.ports = nil
     precondition(PortFace(dense)?.grid == false)
     pilot.book.context?.sources.removeAll { $0.scope == "sample.k3s" }
-    precondition(pilot.readiness.last?.result == .unknown)
+    precondition(pilot.readiness(index: nil).last?.result == .unknown)
     pilot.activate(pilot.environments.first { $0.groupID == pilot.officeID })
     precondition(pilot.connection?.attachment == nil && pilot.connection?.link.id == "en8")
     precondition(pilot.book.context?.currentReadings.isEmpty == true)
