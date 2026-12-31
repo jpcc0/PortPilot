@@ -152,20 +152,25 @@ func upgrade(source: URL, applications: URL, launch: (URL) throws -> Void) throw
     func exchange() -> Bool {
         renamex_np(staged.path, installed.path, UInt32(RENAME_SWAP)) == 0
     }
+    func matches(_ current: Build, _ backup: Build) -> Bool {
+        ownedDirectory(applications) && ownedDirectory(work) &&
+            (try? Build(installed)) == current && (try? Build(staged)) == backup
+    }
+    let inspect = Failure("Upgrade interrupted. Quit PortPilot and inspect both \(installed.path) and \(staged.path) before moving anything.")
     guard exchange() else { throw Failure("Atomic exchange failed. Original left in place.") }
     retain = true
+    guard matches(new, old) else { throw inspect }
     do {
-        guard try Build(installed) == new, try Build(staged) == old else { throw Failure("App changed during upgrade.") }
         try smoke(installed)
         try launch(installed)
-        retain = false
     } catch {
-        guard exchange() else {
-            throw Failure("Restore failed. Quit PortPilot and inspect the previous copy at \(staged.path) before moving anything.")
-        }
+        // Never exchange a replacement into the directory scheduled for cleanup.
+        guard matches(new, old), exchange(), matches(old, new) else { throw inspect }
         retain = false
         throw Failure("Upgrade failed. Restored \(old.release.title) at \(installed.path). \(error) Quit PortPilot and retry from a macOS desktop.")
     }
+    guard matches(new, old) else { throw inspect }
+    retain = false
 }
 
 #if !TESTING

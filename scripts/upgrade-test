@@ -38,6 +38,7 @@ fixture "$work/Older.app" 1.1.0 8 com.jpcc0.PortPilot
 fixture "$work/SameBuild.app" 1.4.0 3 com.jpcc0.PortPilot
 fixture "$work/FailedSmoke.app" 1.3.0 4 com.jpcc0.PortPilot fail
 fixture "$work/Rebuild.app" 1.3.0 5 com.jpcc0.PortPilot
+fixture "$work/Racing.app" 1.3.0 6 com.jpcc0.PortPilot
 fixture "$work/Broken.app" 1.3.0 4 com.jpcc0.PortPilot
 echo changed > "$work/Broken.app/Contents/Resources/unsigned"
 ln -s New.app "$work/Link.app"
@@ -91,6 +92,31 @@ import Foundation
         try upgrade(source: base.appendingPathComponent("Rebuild.app"), applications: apps) { _ in launches += 1 }
         precondition(launches == 3)
         reject("Rebuild.app", message: "Already installed 1.3.0 (5)")
+
+        // A different item may take the destination before the launch request returns.
+        let files = FileManager.default
+        let marker = Data("unrelated".utf8)
+        for failed in [true, false] {
+            let moved = base.appendingPathComponent("moved-\(failed).app")
+            var failure = ""
+            do {
+                try upgrade(source: base.appendingPathComponent("Racing.app"), applications: apps) { url in
+                    try files.moveItem(at: url, to: moved)
+                    try marker.write(to: url)
+                    if failed { throw Expected.launchRejected }
+                }
+            } catch { failure = String(describing: error) }
+            precondition((try? Data(contentsOf: target)) == marker, "Replaced an unrelated file")
+            let backups = try files.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil)
+                .filter { $0.lastPathComponent.hasPrefix(".PortPilot-upgrade-") }
+            precondition(backups.count == 1, "Lost the previous app")
+            let old = backups[0].appendingPathComponent("PortPilot.app")
+            precondition(failure.contains(old.path) && version(old) == "1.3.0")
+            try files.removeItem(at: target)
+            try files.moveItem(at: old, to: target)
+            try files.removeItem(at: backups[0])
+            reject("Rebuild.app", message: "Already installed 1.3.0 (5)")
+        }
     }
 }
 SWIFT
@@ -100,4 +126,4 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macosx13.0 -sdk "$(xcrun --sdk
 [[ $(cat "$history") == synthetic ]]
 codesign --verify --strict "$HOME/Applications/PortPilot.app"
 [[ -z $(find "$HOME/Applications" -name '.PortPilot-upgrade-*' -print) ]]
-echo 'PASS protected local app, signature, version and build ordering, rollback after smoke or launch failure and history preservation'
+echo 'PASS protected local app, signature, version and build ordering, rollback, concurrent replacement and history preservation'
