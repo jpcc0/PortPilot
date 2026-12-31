@@ -75,7 +75,7 @@ struct DirectoryRoom: View {
                     .onSubmit { selected = first; listFocus = true }
                 HStack(spacing: 10) {
                     sourcePicker
-                    Toggle("History", isOn: $history).toggleStyle(.checkbox)
+                    Toggle("History", isOn: $history).toggleStyle(.checkbox).fixedSize()
                         .help("Include previous sessions and expired reports for this environment")
                 }.padding(.horizontal, 9).frame(height: 32).portPilotToolbar()
                 Button { app.openPage(.providers) } label: {

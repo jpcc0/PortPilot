@@ -48,10 +48,17 @@ struct TracePanel: View {
                     Label(target.logical ? "Logical map" : "Physical map", systemImage: "network")
                         .font(.callout).foregroundColor(muted)
                     Spacer()
-                    Button(target.action) { focused = false; preview = target }
+                    // SwiftUI may keep the original shortcut action after the
+                    // selection moves. Resolve the current row when invoked.
+                    Button(target.action) {
+                        guard let current = path.target(for: selected) else { return }
+                        focused = false
+                        preview = current
+                    }
                         .buttonStyle(.borderedProminent).lineLimit(1).truncationMode(.middle)
                         .keyboardShortcut(.return, modifiers: .command)
                         .help("Open this report in Topology (⌘Return)")
+                        .id(step.observation.id)
                 }.padding(.horizontal, 16).frame(height: 47).background(surface)
             }
         }

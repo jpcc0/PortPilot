@@ -213,10 +213,16 @@ private func verifyNavigation() throws {
         window.setContentSize(size)
         for dark in [false, true] {
             window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            for room in [Workspace.connection, .devices] {
+            for room in [Workspace.connection, .directory, .devices] {
                 app.go(room)
                 try capture(window, "\(room.rawValue)-\(width)-" + (dark ? "dark" : "light"))
                 precondition(window.contentView?.bounds.size == size)
+                if room == .directory && width == 820 {
+                    app.appearance.material = .solid
+                    try capture(window, "Inventory-solid-820-" + (dark ? "dark" : "light"))
+                    precondition(window.contentView?.bounds.size == size)
+                    app.appearance.restoreDefaults()
+                }
             }
         }
     }
@@ -278,6 +284,7 @@ private func verifyNavigation() throws {
     Media.settle()
     precondition(window.isVisible && app.showingWindow && app.room == .thunderbolt)
     try capture(window, "reopened")
+    try verifyTraceShortcut(app, window: window)
     try verifyPopover(delegate, capture: capture)
     print("PASS sample windows, menu and shortcuts, modal focus, cancellation, arrows, Return, reopen and popover")
 }
@@ -351,24 +358,74 @@ private func verifyPopover(_ delegate: PilotDelegate, capture: (NSWindow, String
     let session = app.network.sessionID, reading = app.thunderbolt.checked
     let choice = app.selection, cadence = app.cadence, observed = app.network.observed
     let track = app.replay.track!.interface
-    for color in [AppearanceColor.light, .dark, .system] {
-        if color == .system { prefs.restoreDefaults() }
-        else {
-            prefs.material = color == .light ? .solid : .liquidGlass
-            prefs.color = color
+    func segments(in view: NSView) -> [NSSegmentedControl] {
+        view.subviews.compactMap { $0 as? NSSegmentedControl } + view.subviews.flatMap { segments(in: $0) }
+    }
+    func select(_ name: String) {
+        for picker in segments(in: delegate.settings!.contentView!) {
+            for i in 0..<picker.segmentCount where picker.label(forSegment: i) == name {
+                picker.selectedSegment = i
+                precondition(picker.sendAction(picker.action, to: picker.target))
+                Media.settle()
+                return
+            }
         }
-        Media.settle()
-        precondition(NSApp.appearance?.name == color.name)
-        for host in [delegate.window!, delegate.settings!, panel] {
-            // NSPopover uses VibrantLight/VibrantDark instead of Aqua/DarkAqua.
-            let schemes: [NSAppearance.Name] = [.aqua, .darkAqua]
-            precondition(host.effectiveAppearance.bestMatch(from: schemes) == NSApp.effectiveAppearance.bestMatch(from: schemes))
+        preconditionFailure("Missing appearance choice " + name)
+    }
+    precondition(prefs.material == .liquidGlass && prefs.color == .system)
+    for material in [AppearanceMaterial.solid, .liquidGlass] {
+        select(material == .solid ? "Solid" : "Liquid Glass")
+        for (name, color) in [("Light", AppearanceColor.light), ("Dark", .dark), ("System", .system)] {
+            select(name)
+            precondition(prefs.material == material && prefs.color == color)
+            precondition(NSApp.appearance?.name == color.name)
+            try capture(delegate.settings!, "settings-" + material.rawValue + "-" + name, true)
+            for host in [delegate.window!, delegate.settings!, panel] {
+                // NSPopover uses VibrantLight/VibrantDark instead of Aqua/DarkAqua.
+                let schemes: [NSAppearance.Name] = [.aqua, .darkAqua]
+                precondition(host.effectiveAppearance.bestMatch(from: schemes) == NSApp.effectiveAppearance.bestMatch(from: schemes))
+            }
+            precondition(app.demo && !app.monitoring && !app.ownsHistory && app.cadence == cadence)
+            precondition(app.selection == choice && app.room == .thunderbolt && app.thunderbolt.checked == reading)
+            precondition(app.replay.track?.interface == track && app.network.sessionID == session && app.network.observed == observed)
         }
-        precondition(app.demo && !app.monitoring && !app.ownsHistory && app.cadence == cadence)
-        precondition(app.selection == choice && app.room == .thunderbolt && app.thunderbolt.checked == reading)
-        precondition(app.replay.track?.interface == track && app.network.sessionID == session && app.network.observed == observed)
     }
     precondition(prefs.material == .liquidGlass && prefs.color == .system)
     popover.close()
     print("PASS shared window, Settings and popover appearance without sample, selection, monitor or replay changes")
+}
+
+private func verifyTraceShortcut(_ app: Pilot, window: NSWindow) throws {
+    let network = app.network
+    let index = DirectoryIndex(context: app.book.context!, now: network.clock)
+    let web = index.entries.first { $0.station.id == "web" }!
+    let path = index.trace(from: web.id, reading: web.selected.id, link: network.selected, now: network.clock)!
+    let original = window.contentView
+    let originalSize = original!.frame.size
+    defer {
+        window.contentView = original
+        window.setContentSize(originalSize)
+        Media.settle()
+    }
+    var opened: PortTrace.Target?
+    let panel = TracePanel(app: app, network: network, path: path, back: {},
+                           preview: Binding(get: { opened }, set: { opened = $0 }))
+    window.contentView = NSHostingView(rootView: panel)
+    window.setContentSize(NSSize(width: 500, height: 545))
+    Media.settle()
+    func key(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags) -> NSEvent {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                         windowNumber: window.windowNumber, context: nil, characters: text,
+                         charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
+    }
+    for _ in 0..<2 {
+        window.sendEvent(key("\u{f700}", 126, [.function, .numericPad]))
+        Media.settle()
+    }
+    try Media.write(Media.bitmap(window, contentOnly: true), ".build/navigation/worker")
+    precondition(window.performKeyEquivalent(with: key("\r", 36, .command)))
+    Media.settle()
+    precondition(opened?.reading.id == web.reading.id && opened?.focus == "worker-2" && opened?.logical == true,
+                 "Expected the selected Worker 2 in the placement report, got \(opened?.focus ?? "none")")
+    print("PASS trace arrows then Command-Return on the selected report")
 }
