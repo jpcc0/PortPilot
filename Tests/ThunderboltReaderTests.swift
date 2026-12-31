@@ -27,5 +27,18 @@ func testThunderboltReader() throws {
         _ = try readPipe("ab", closeWriter: false)
         preconditionFailure("Partial Thunderbolt report accepted without EOF")
     } catch ThunderboltReader.Failure.timedOut {}
-    print("PASS bounded Thunderbolt report, size cap, missing data and stalled writer")
+    let stalled = Pipe()
+    defer {
+        try? stalled.fileHandleForWriting.close()
+        try? stalled.fileHandleForReading.close()
+    }
+    var checks = 0
+    do {
+        _ = try ThunderboltReader.collect(stalled.fileHandleForReading, deadline: .now() + .seconds(2)) {
+            checks += 1
+            return checks > 1
+        }
+        preconditionFailure("Cancelled read continued waiting for the writer")
+    } catch is CancellationError {}
+    print("PASS bounded Thunderbolt report, size cap, missing data, stalled writer and cancellation")
 }
