@@ -18,14 +18,14 @@ struct ThunderboltPort: Identifiable, Equatable {
     var title: String { "Port \(number)" }
     var address: String { title + (bus.map { " · Bus \($0)" } ?? "") }
     var speed: String {
-        if let link { return "\(link) Gb/s link" }
+        if state == .connected { return link.map { "\($0) Gb/s link" } ?? "Link rate unknown" }
         if let limit { return "Up to \(limit) Gb/s" }
-        return "Speed unavailable"
+        return state == .idle ? "Limit unknown" : "Speed unknown"
     }
     var status: String {
         switch state {
-        case .connected: return accessory ?? "Connected"
-        case .idle: return "No Thunderbolt device reported"
+        case .connected: return "Connected"
+        case .idle: return "Idle"
         case .unknown: return "Connection unknown"
         }
     }
@@ -44,13 +44,19 @@ struct ThunderboltReport: Equatable {
         partial || ports.contains { $0.state == .unknown || ($0.state == .idle && $0.limit == nil) }
     }
 
-    /// Do not match across missing buses, multiple changes, or an uncertain
-    /// status. The user still confirms the jack before saving a location.
+    // A missing speed prevents ranking, but the host identity and connection
+    // state alone are enough to track a change. The parser sorts and de-duplicates IDs.
+    var canTrackConnections: Bool {
+        !partial && !ports.isEmpty && ports.allSatisfy { $0.bus != nil && $0.state != .unknown }
+    }
+
     func newlyConnected(since old: Self) -> ThunderboltPort? {
-        guard !partial, !old.partial, old.ports.map(\.id) == ports.map(\.id) else { return nil }
-        let changes = zip(old.ports, ports).filter { $0.0.state != $0.1.state }
+        guard canTrackConnections, old.canTrackConnections, old.ports.map(\.id) == ports.map(\.id) else { return nil }
+        // Also reject a simultaneous rate or accessory change on another socket.
+        let changes = zip(old.ports, ports).filter { $0.0 != $0.1 }
         guard changes.count == 1, let change = changes.first,
               change.0.state == .idle, change.1.state == .connected else { return nil }
+        if let limit = change.0.limit, let link = change.1.link, link > limit { return nil }
         return change.1
     }
 

@@ -1,5 +1,44 @@
 import Darwin
 
+extension ThunderboltReport {
+    private func name(_ port: ThunderboltPort, labels: [String: String]) -> String {
+        if let label = labels[port.id] { return label }
+        // Receptacle numbers can repeat across controllers.
+        return ports.contains { $0.number == port.number && $0.id != port.id } ? port.address : port.title
+    }
+
+    func recommendation(labels: [String: String]) -> (title: String, detail: String) {
+        guard !ports.isEmpty else {
+            return ("No Thunderbolt ports reported", "Check System Information → Thunderbolt/USB4, then check again.")
+        }
+        let free = idle
+        let best = picks
+        let uncertain = partial || ports.contains { $0.state == .unknown }
+        guard let limit = best.first?.limit else {
+            if free.isEmpty {
+                if uncertain {
+                    return ("No confirmed idle port", "Some connections are unknown. Check the sockets and try again.")
+                }
+                return ("All reported ports are connected",
+                        "Eject mounted drives in Finder before unplugging. Check again with an empty port to see its limit.")
+            }
+            let title = free.count == 1 ? "\(name(free[0], labels: labels)) · limit unknown" : "No idle limits reported"
+            return (title, "macOS didn’t report enough information to compare idle ports. Connected links can’t tell you the maximum.")
+        }
+
+        let names = best.map { name($0, labels: labels) }.joined(separator: best.count == 2 ? " or " : ", ")
+        var detail = best.count == 1 ? "Highest reported idle limit." : "Tied for the highest reported idle limit."
+        let missing = free.filter { $0.limit == nil }
+        if missing.count == 1 {
+            detail += " \(name(missing[0], labels: labels)) has no reported limit and could be just as fast or faster."
+        } else if !missing.isEmpty {
+            detail += " Other idle ports have no reported limit and could be just as fast or faster."
+        }
+        if uncertain { detail += " Some connections are unknown and couldn’t be compared." }
+        return ("\(names) · up to \(limit) Gb/s", detail)
+    }
+}
+
 /// Model-wide socket locations from Apple's diagrams and linked specifications.
 /// A controller number alone cannot identify a particular socket on the chassis.
 enum ThunderboltGuide {
