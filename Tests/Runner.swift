@@ -23,6 +23,7 @@ import Foundation
         try testReplay()
         try HardwareRefreshTests.run()
         try LoginTests.run()
+        AppearanceTests.run()
         testMonitoring()
         try testHistoryLease()
         if CommandLine.arguments.contains("--live-check") { try liveCheck(); try testNetworkWatch(); try testLiveTelemetry(); testLiveMonitor() }

@@ -54,6 +54,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            AppearanceSection(preferences: app.appearance)
             Section("Startup and monitoring") {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
@@ -105,6 +106,7 @@ struct SettingsView: View {
                 }.disabled(readOnly)
             }
         }.formStyle(.grouped).frame(width: 530, height: 604)
+            .portPilotAppearance(app.appearance)
             .onAppear(perform: readLogin)
             .onChange(of: app.demo) { _ in readLogin() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in readLogin() }
