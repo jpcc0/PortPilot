@@ -10,6 +10,8 @@ Controller access is optional. Use a least-privilege read-only token or account 
 
 The local journals can include IP and DNS configuration, service names, infrastructure, annotations and attachment history. Treat them as private. Controller reports, LLDP and Bonjour data can be incomplete or stale. A missing advertisement or a familiar identifier cannot establish security. See [provider boundaries](docs/providers.md) and [report redaction](docs/reports.md).
 
+The Thunderbolt workspace reads the Mac model and runs `/usr/sbin/system_profiler` with fixed arguments for a local snapshot. Raw output can contain hardware identifiers. PortPilot keeps the snapshot in memory and saves only the location labels you choose with their host port keys. Never post raw System Information output. See [Thunderbolt ports](docs/live.md#thunderbolt-ports).
+
 ## Optional sources and local review
 
 Use a separate profile for each site and inventory scope. The Home Assistant adapter exchanges registry messages over a secure WebSocket. A Home Assistant token inherits the user's powers and may authorize control even though PortPilot only requests registry lists. Prefer the [sanitized file option](docs/providers.md#home-assistant) when those permissions are too broad. Kubernetes access requires listing cluster nodes and listing pods in one namespace. See the [provider guide](docs/providers.md#kubernetes-and-k3s) for the two separate bindings. The API permission to list pods can expose more data than the summary fields PortPilot requests.

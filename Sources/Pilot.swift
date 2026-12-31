@@ -26,6 +26,7 @@ final class Pilot: ObservableObject {
     var bookStore: IncidentStore?
     let network = NetworkReview()
     let replay = ReplayBuffer()
+    let thunderbolt = ThunderboltSession()
 
     func go(_ workspace: Workspace) {
         if workspace != .network && network.browsing { network.setBrowsing(false) }
@@ -270,6 +271,7 @@ final class Pilot: ObservableObject {
         if firstMiss { gap("Inventory unavailable") }
     }
     func stop() {
+        thunderbolt.reset()
         if monitoring && !demo && !transient && lastHardware != nil { save() }
         stopMonitoring()
         go(.devices)
@@ -285,6 +287,7 @@ final class Pilot: ObservableObject {
     func gap(_ reason: String) {
         guard !demo else { return }
         if reason == "Mac went to sleep" {
+            thunderbolt.reset()
             guard monitoring else { return }
             stopMonitoring()
             replay.gap()
@@ -298,6 +301,7 @@ final class Pilot: ObservableObject {
     }
     func wake() {
         guard !demo, monitor != nil else { return }
+        if room == .thunderbolt && showingWindow { thunderbolt.refresh(demo: false) }
         firstAttempt = Date()
         returnCheck = firstAttempt
         startMonitoring()
@@ -401,6 +405,9 @@ final class Pilot: ObservableObject {
         demo = true
         step = 0
         DeskDemo.advance(&journal, to: 0)
+        for (port, label) in zip(ThunderboltReport.sample().ports, ["Rear left", "Rear center", "Rear right"]) {
+            journal.labels[port.id] = label
+        }
         select(journal.live.first)
         book.observeHardware(journal, at: time)
         network.enter(demo: true, preferred: nil, persist: false)
@@ -511,6 +518,7 @@ final class Pilot: ObservableObject {
         dialog = nil
         let label = clean(draft, limit: 60)
         if action == .clear {
+            thunderbolt.reset()
             journal = Journal()
             book = Casebook()
             let clearedNetworks = network.deleteAll()

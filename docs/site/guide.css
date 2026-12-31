@@ -61,7 +61,7 @@ nav a, .brand, .github, .actions a, .watch, .more, figcaption a, footer a, .kick
 .brand { color: var(--ink); font-size: 1.38rem; letter-spacing: -.048em; font-weight: 660; gap: .34em; margin-left: -4px }
 .brand img { width: 42px }
 .mast nav { display: flex; align-items: center; gap: clamp(1.4rem, 2.6vw, 2.9rem) }
-.mast nav a, .github { color: var(--ink); font-size: .9375rem; letter-spacing: -.015em; padding-block: .55rem }
+.mast nav a, .github { color: var(--ink); font-size: .9375rem; letter-spacing: -.015em; padding-block: .55rem; white-space: nowrap }
 .mast a:not(.brand):hover, .mast a[aria-current], .ref-side nav a:hover, footer a:hover { color: var(--link) }
 .github { border: 1px solid var(--line); padding: .48rem 1rem; border-radius: 2rem }
 .github svg { width: 1.3em; height: 1.3em }
@@ -100,7 +100,7 @@ h1 span { color: var(--blue) }
 .label>svg { width: 1.65em; height: 1.65em; margin-left: .75em; color: var(--blue) }
 
 /* Guided walkthrough with real app captures */
-#lab, #install, .feature, .ref-layout { display: grid; grid-template-columns: minmax(0, .86fr) minmax(0, 1.6fr); column-gap: 6%; align-items: center }
+#lab, #thunderbolt, #install, .feature, .ref-layout { display: grid; grid-template-columns: minmax(0, .86fr) minmax(0, 1.6fr); column-gap: 6%; align-items: center }
 .kicker { color: var(--link); font-size: .9375rem; margin: 0 0 1.15rem; font-weight: 590; gap: .55em }
 .kicker svg { height: 1.3em; width: 1.3em }
 .lab-copy>p { font-size: 1.1rem; line-height: 1.55 }
@@ -139,6 +139,38 @@ details>p:last-child, details>ol:last-child { margin-bottom: 1.4rem }
 .feature-copy>.more { margin-top: 1.4rem }
 .feature-copy>details, .feature-copy>details+p, #install details { margin-top: 1.2rem }
 .monitor-shots { display: grid; grid-template-columns: 1.3fr 1fr; gap: 5%; align-items: start }
+
+/* A labeled example of the rear edge of a Mac, independent of live hardware. */
+#thunderbolt { grid-template-columns: minmax(0, 1fr) minmax(0, 1.42fr); border-bottom: 1px solid var(--line) }
+.bolt-copy details { margin-top: 1.4rem; border-bottom: 1px solid var(--line) }
+.bolt-example { --rim: clamp(1rem,2.3vw,2rem); padding: var(--rim); border: 1px solid var(--line); border-radius: 22px; background: var(--tint) }
+.bolt-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap }
+.bolt-head strong { font-size: 1.05rem; letter-spacing: -.022em }
+.bolt-head label { display: flex; align-items: center; gap: .45em; cursor: pointer; font-size: .92rem }
+.bolt-head input { margin: 0; accent-color: var(--blue); width: 1.08em; height: 1.08em }
+.bolt-hint { margin-top: .2rem; font-size: .925rem }
+.bolt-ports { --edge: clamp(88px,8vw,116px); display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin-block: 1.5rem 1rem; position: relative; isolation: isolate }
+.bolt-ports::before {
+  content: ""; position: absolute; inset: 0 0 auto; z-index: -1; height: var(--edge);
+  background: linear-gradient(105deg,#ffffff25,transparent 25%,#ffffff36 72%,transparent),linear-gradient(#eeeef0,#d6d8db 9%,#b8bbc0 88%,#a2a6ab 97%,#8f9295);
+  box-shadow: inset 0 1px 0 1px #ffffff82, 0 1px 0 1px #353f5425, 0 9px 12px -7px #19203560;
+  border-radius: 14px;
+}
+.bolt-ports button { display: flex; flex-direction: column; align-items: center; color: var(--muted); border-radius: 14px; font-size: .9rem; letter-spacing: -.01em }
+.bolt-ports button:disabled { opacity: 1; cursor: default }
+.bolt-ports button strong { font-variant-numeric: tabular-nums; letter-spacing: -.035em; font-size: clamp(1rem,1.5vw,1.3rem) }
+.bolt-ports [aria-pressed=true] strong, .bolt-ports [aria-pressed=true] .bolt-place, .bolt-ports [aria-pressed=true] .bolt-bus { color: var(--link) }
+.socket { display: grid; place-items: center; grid-template: 1fr / 1fr; width: 100%; height: var(--edge); margin-bottom: 1.1rem; color: #333942 }
+.socket svg { grid-area: 1/1; transform: translateY(calc(var(--edge) * -.222)); width: 1.4em; height: 1.4em; stroke-width: 2.2 }
+.socket::before, .socket::after { grid-area: 1/1; content: ""; border-radius: 100px; transform: translateY(calc(var(--edge) * .076)) }
+.socket::before {
+  width: min(44%, 78px); aspect-ratio: 3.15; background: linear-gradient(#0c0d0f,#292a2f);
+  box-shadow: inset 0 2px 3px #000, 0 -1px 1px #474c50, 0 1.5px 1px #fff;
+}
+.socket::after { width: min(30%, 53px); height: 4px; background: #44484e; box-shadow: inset 0 1px 0 #848791, 0 2px 2px #000 }
+.bolt-ports :enabled:hover .socket::before, .bolt-ports [aria-pressed=true] .socket::before { outline: 3px solid var(--blue); outline-offset: 4px }
+.bolt-result { border-top: 1px solid var(--line); font-size: .94rem }
+.bolt-result strong { display: block; margin-bottom: .18rem }
 
 /* Install and reference */
 #install { grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr); gap: 8% }
@@ -203,22 +235,24 @@ dialog::backdrop { background: #030b1cdb; backdrop-filter: blur(8px) }
   .probe { left: 44%; width: 34.7%; top: 62% }
   .label>svg { display: none }
   .hero { min-height: 535px }
-  #lab, .feature { grid-template-columns: minmax(0, 1fr) minmax(0, 1.38fr); column-gap: 5% }
+  #lab, #thunderbolt, .feature { grid-template-columns: minmax(0, 1fr) minmax(0, 1.38fr); column-gap: 5% }
   #install { gap: 5% }
   .actions { gap: 1rem }
   .ref-layout { grid-template-columns: minmax(0,.55fr) minmax(0,1.3fr) }
 }
-@media (max-width: 900px) {
+@media (max-width: 990px) {
   .mast nav { gap: 1rem }
   .mast nav a, .github { font-size: .875rem }
   .mast-row { gap: 1rem }
+}
+@media (max-width: 900px) {
   .label { font-size: .875rem; padding: .62rem .78rem }
   .label .value { font-size: .8125rem }
   .intro p { font-size: 1.05rem }
   .actions a { font-size: .9375rem; min-height: 46px }
   .product { width: 78%; left: 38% }
   .probe { left: 36%; width: 42%; top: 63% }
-  #lab, .feature, #install, .ref-layout { grid-template-columns: minmax(0,1fr); row-gap: 2rem }
+  #lab, #thunderbolt, .feature, #install, .ref-layout { grid-template-columns: minmax(0,1fr); row-gap: 2rem }
   .feature-nav { gap: .35rem 1.3rem }
   .lab-instructions { margin-top: 0 }
   .ref-side { position: static }
@@ -226,7 +260,7 @@ dialog::backdrop { background: #030b1cdb; backdrop-filter: blur(8px) }
   .intro { width: 47% }
   .hero { min-height: 495px }
 }
-@media (max-width: 780px) {
+@media (max-width: 840px) {
   :root { --bar: 64px }
   .mast-row { flex-wrap: wrap; gap: .5rem 1.25rem; padding-block: .5rem }
   .brand { font-size: 1.21rem }
@@ -236,6 +270,8 @@ dialog::backdrop { background: #030b1cdb; backdrop-filter: blur(8px) }
   .enhanced #links { display: none }
   .enhanced .open #links { display: grid; padding: .35rem 5% 1rem; position: absolute; inset: 100% 0 auto; background: var(--paper); border-bottom: 1px solid var(--line); box-shadow: 0 18px 26px #11274c12; max-height: calc(100dvh - var(--bar)); overflow: auto }
   #links a { padding-block: .75rem; font-size: 1rem }
+}
+@media (max-width: 780px) {
   .intro { width: 51% }
   .actions { gap: .9rem }
   .actions .primary { padding-inline: 1.1em }
@@ -257,6 +293,15 @@ dialog::backdrop { background: #030b1cdb; backdrop-filter: blur(8px) }
   .probe { left: 40%; top: 67%; width: 38.7% }
   .label { right: 48%; font-size: .85rem; gap: .55em; border-radius: 12px; padding: .53rem .65rem }
   .target { width: 10px; height: 10px }
+  #thunderbolt { row-gap: 1.5rem; padding-block: 2.5rem }
+  .bolt-head strong { font-size: .95rem }
+  .bolt-example { border-radius: 16px; padding: .95rem }
+  .bolt-head label, .bolt-ports button { font-size: .83rem }
+  .bolt-ports button strong { font-size: clamp(.78rem, 3.7vw, 1rem) }
+  .bolt-ports { --edge: 78px; margin-top: 1.1rem }
+  .socket { margin-bottom: .8rem }
+  .socket::before { width: min(54%,62px) }
+  .socket::after { width: min(37%,42px); height: 3px }
   .desktop { border-radius: 15px; padding: 5% }
   .shot { border-radius: 7px }
   .feature-nav { gap: .15rem 1.15rem; padding-bottom: .75rem }

@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ $# -gt 1 || (${1:-} != "" && ${1:-} != --network) ]]; then
-    echo 'Usage: ./scripts/demo [--network]' >&2
+if [[ $# -gt 1 || (${1:-} != "" && ${1:-} != --network && ${1:-} != --thunderbolt) ]]; then
+    echo 'Usage: ./scripts/demo [--network|--thunderbolt]' >&2
     exit 2
 fi
 ./scripts/build

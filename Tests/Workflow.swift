@@ -3,6 +3,7 @@ import Foundation
 func testWorkflow() throws {
     let model = Pilot()
     model.start(demonstration: true, temporary: true)
+    let sampleLabels = model.journal.labels
     let original = model.selected!.id
     model.present(.approve)
     model.draft = "Desk\u{202e}dock"
@@ -47,6 +48,6 @@ func testWorkflow() throws {
     precondition(decoded.record(original)?.connected == true)
     precondition(decoded.revisions.count == 2 && decoded.approved(original))
     model.sample()
-    precondition(model.step == 0 && model.journal.labels.isEmpty && model.journal.revisions.isEmpty)
+    precondition(model.step == 0 && model.journal.labels == sampleLabels && model.journal.revisions.isEmpty)
     print("PASS workflow, search, A/B replug, travel summary, isolation and disk round trip")
 }

@@ -6,11 +6,11 @@ PortPilot shows what’s connected to your Mac, keeps local readings up to date 
 
 ![In the simulated lab, Ethernet drops from 1 Gb/s to 100 Mb/s, the Mac moves to port 14, and a fresh check verifies recovery](docs/media/portpilot.gif)
 
-[Illustrated guide](https://jpcc0.github.io/PortPilot/) · [Automatic checks](https://jpcc0.github.io/PortPilot/#monitor) · [Sample lab](https://jpcc0.github.io/PortPilot/#lab) · [Keyboard shortcuts](https://jpcc0.github.io/PortPilot/#shortcuts)
+[Illustrated guide](https://jpcc0.github.io/PortPilot/) · [Compare Thunderbolt ports](https://jpcc0.github.io/PortPilot/#thunderbolt) · [Automatic checks](https://jpcc0.github.io/PortPilot/#monitor) · [Sample lab](https://jpcc0.github.io/PortPilot/#lab) · [Keyboard shortcuts](https://jpcc0.github.io/PortPilot/#shortcuts)
 
 ## Install on your Mac
 
-**PortPilot 1.4.0** targets macOS 13 or later on Apple Silicon. Tested locally on macOS 26.5. Install [Apple Command Line Tools](https://developer.apple.com/xcode/resources/) with `xcode-select --install` if needed. Then run these commands in Terminal.
+**PortPilot 1.5.0** targets macOS 13 or later on Apple Silicon. Install [Apple Command Line Tools](https://developer.apple.com/xcode/resources/) with `xcode-select --install` if needed. Then run these commands in Terminal.
 
 ```sh
 git clone https://github.com/jpcc0/PortPilot.git
@@ -25,6 +25,14 @@ PortPilot builds locally, verifies the app, installs it in your user Application
 - **Upgrade** by quitting the installed app, reviewing the updated checkout and running `./scripts/setup --upgrade`. The installer never silently replaces an existing copy. [Build, signing and rollback](docs/build.md)
 - **Build artifacts** are available through the manual [packaging workflow](.github/workflows/package.yml). Local builds are ad hoc signed. There’s no notarized download for this version. Keep Gatekeeper enabled.
 
+## Which Thunderbolt port should I use?
+
+Open **Workspace → Thunderbolt** (⌥⌘9). PortPilot highlights the idle ports on your Mac with the highest **Up to** speed reported by macOS, including ties. A display connected at 20 Gb/s tells you its current link speed. The same port might support a faster SSD. PortPilot keeps connected links separate and leaves missing speeds unknown.
+
+To match a port number to a physical socket, choose **Find a port** and wait for the first reading. Plug one Thunderbolt device directly into the Mac, then choose **Check again**. When PortPilot finds one new connection, give it a name like **Rear center**. PortPilot saves the label on your Mac. Eject mounted drives before moving their cables.
+
+[Try the interactive example](https://jpcc0.github.io/PortPilot/#thunderbolt) or run `./scripts/demo --thunderbolt` to try it in the app with simulated data. [How to read the results and identify ports on supported Macs](docs/live.md#thunderbolt-ports)
+
 ## Keep readings current
 
 Close the window and use the port icon in the menu bar. **Quit** stops monitoring. Open **Settings → Refresh this Mac** to choose 15 seconds, 30 seconds (default), 1 minute or 5 minutes.
@@ -32,6 +40,7 @@ Close the window and use the port icon in the menu bar. **Quit** stops monitorin
 | Source | When it updates |
 | --- | --- |
 | Devices and local network | On changes, on wake and on a timer while PortPilot runs. Returning to the app or opening the menu checks older readings. Choose **Refresh now** to request both local sources. |
+| Thunderbolt ports | On demand when you open **Thunderbolt**, choose **Find a port** or click **Check again** in that view. |
 | Traffic | The foreground Connection view samples the selected interface each second. [Replay](docs/replay.md) is a separate, opt-in rolling recording. |
 | Switches and optional services | Read a configured source, reload a report or request an LLDP reading. Local refreshes never sign in to controllers. Reports over 15 minutes old drop out of current comparisons. |
 
@@ -170,6 +179,7 @@ To uninstall, turn off **Open PortPilot at login**, forget controller profiles, 
 | --- | --- |
 | Login switch unavailable | Open the copy in Applications and exit sample mode. If approval is pending, review Login Items in System Settings. |
 | Check missed | Click the sidebar status to identify the source. Run **Refresh now** or read the expired controller report again. |
+| Thunderbolt speed unknown | Check **System Information → Thunderbolt/USB4**. A port with no reported limit could still be the fastest. PortPilot can’t rank sockets on a downstream dock or measure actual file transfers. |
 | Compiler or SDK missing | Run `xcode-select --install`, finish Apple's installer, then retry in a native Apple Silicon terminal. |
 | Switch port unknown | Confirm the active interface, report age and source scope. A client list alone is insufficient. |
 | Device missing | Check **Devices**, internal accessory visibility and hardware permission messages. Refresh after resolving access. |

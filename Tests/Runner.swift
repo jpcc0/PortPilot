@@ -3,6 +3,9 @@ import Foundation
 @main struct Runner {
     static func main() throws {
         try testHistory()
+        try testThunderbolt()
+        try testThunderboltReader()
+        testThunderboltGuide()
         try testWorkflow()
         try testEject()
         try inventoryChecks()

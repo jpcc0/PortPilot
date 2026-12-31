@@ -1,6 +1,14 @@
-# Release verification for 1.4
+# Release verification for 1.5
 
 Use this as a checklist on a logged-in Apple Silicon Mac. An unchecked item needs verification. Record the commit, OS, SDK and Swift version, display size, appearance and observed result privately under an ignored directory. Keep real addresses, names, reports and credentials out of committed artifacts.
+
+## Thunderbolt ports
+
+- [ ] Run `./scripts/demo --thunderbolt`. Check a 20 Gb/s display link, one 40 Gb/s idle limit and an unknown limit. Choose **Show a tie** and verify two highlighted ports. Choose **Reset sample**, **Find a port**, then **Check again**. Confirm the simulated SSD appears on Port 2 and the location is editable.
+- [ ] Open **Workspace → Thunderbolt** (⌥⌘9) on a live Mac. Compare each bus, receptacle, connection state and rate with System Information → Thunderbolt/USB4. Check a Mac with equal limits, a mixed USB and Thunderbolt layout, and a report with missing speeds. Never assign a faster port based on an unknown value.
+- [ ] With a known Thunderbolt cable and accessory, choose **Find a port** and connect to one empty Mac socket. Choose **Check again**, name the detected port and verify persistence after relaunch. Eject mounted disks before changing cables. Repeat for a different socket. Check that a USB-only device or simultaneous port changes cannot generate a false match.
+- [ ] Confirm a downstream dock socket does not appear as a Mac port. Sleep, hide and reopen the app during a check. Ensure late results never appear in a new session, and that the normal monitoring timer does not start further profiler processes.
+- [ ] Test removal of a label, switching between live and sample modes, and narrow window widths in light and dark mode. Compare the interactive [web example](https://jpcc0.github.io/PortPilot/#thunderbolt) with the simulated Mac.
 
 ## Startup and fresh readings
 
@@ -20,6 +28,7 @@ From the root of a clean checkout, inspect the scripts and run the following com
 .build/release/PortPilot.app/Contents/MacOS/PortPilot --smoke
 PORTPILOT_VERIFY_LAUNCH=1 ./scripts/setup
 PORTPILOT_VERIFY_LAUNCH=1 ./scripts/demo --network
+PORTPILOT_VERIFY_LAUNCH=1 ./scripts/demo --thunderbolt
 ./scripts/test --live-check
 ./scripts/upgrade-test
 ./scripts/media

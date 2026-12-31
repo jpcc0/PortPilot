@@ -20,7 +20,10 @@ struct PortPilot {
                   snapshot.findings(for: root.id).contains(where: { $0.title == "New keyboard interface" }),
                   snapshot.revisions.count == 1 else { exit(1) }
             guard SampleNetwork.map(false).path(to: "gw") == ["mac","access","core","gw"] else { exit(1) }
-            print("Packaged demo, network topology and comparison smoke passed")
+            let ports = ThunderboltReport.sample()
+            guard ports.picks.map(\.number) == [2],
+                  ThunderboltReport.sample(connected: true).newlyConnected(since: ports)?.number == 2 else { exit(1) }
+            print("Packaged demo, network topology, Thunderbolt and comparison smoke passed")
             return
         }
         let app = NSApplication.shared
@@ -115,6 +118,7 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
         if args.contains("--network") && !capture {
             if model.demo { model.tryLab() } else { model.openNetwork() }
         }
+        if args.contains("--thunderbolt") && !capture { model.go(.thunderbolt) }
         if !login || capture || launchCheck || measure || model.demo { open() }
         if capture {
             Task { @MainActor in

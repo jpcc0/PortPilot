@@ -6,24 +6,25 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f8f9fb">
   <title>PortPilot — See what’s connected to your Mac</title>
-  <meta name="description" content="Trace the devices and network your Mac is using, compare a working setup, and verify a fix. Explore the PortPilot sample lab and build the native macOS app.">
+  <meta name="description" content="Compare reported Thunderbolt port speeds, trace your Mac’s connections from dock to switch, and find what changed. Try the interactive examples and install PortPilot.">
   <link rel="canonical" href="https://jpcc0.github.io/PortPilot/">
   <meta property="og:title" content="PortPilot for Mac">
-  <meta property="og:description" content="See what’s connected to your Mac and what changed since it last worked.">
+  <meta property="og:description" content="Find the fastest reported Thunderbolt ports, trace your connections and see what changed on your Mac.">
   <meta property="og:image" content="https://jpcc0.github.io/PortPilot/media/connection.png">
   <meta property="og:image:alt" content="PortPilot traces a demo Mac through a dock to port 14 on a lab switch.">
   <meta property="og:url" content="https://jpcc0.github.io/PortPilot/">
   <meta property="og:type" content="website">
   <link rel="icon" href="media/portpilot-icon.png">
   <link rel="preload" href="site/geist.woff" as="font" type="font/woff" crossorigin>
-  <link rel="stylesheet" href="site/guide.css?v=2">
-  <script src="site/guide.js?v=2" defer></script>
+  <link rel="stylesheet" href="site/guide.css?v=3">
+  <script src="site/guide.js?v=3" defer></script>
 </head>
 <body>
   <a class="skip" href="#overview">Skip to content</a>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 15v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"/></symbol>
     <symbol id="flask" viewBox="0 0 24 24"><path d="M8 3h8m-6 0v6l-6 9a2 2 0 0 0 2 3h12a2 2 0 0 0 2-3l-6-9V3M7 14h10"/></symbol>
+    <symbol id="bolt" viewBox="0 0 24 24"><path d="M13.5 2 4 14h7l-.5 8L20 10h-7z"/></symbol>
     <symbol id="mac" viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="12" rx="1.6"/><path d="M2 19.5h20"/></symbol>
     <symbol id="map" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="5.5" rx="1.3"/><rect x="2" y="16" width="6" height="5.5" rx="1.3"/><rect x="16" y="16" width="6" height="5.5" rx="1.3"/><path d="M12 8v4m-7 4v-4h14v4"/></symbol>
     <symbol id="activity" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
@@ -45,6 +46,7 @@
     <div class="wrap mast-row">
       <a class="brand" href="#overview"><img src="media/portpilot-icon.png" alt="" width="46" height="46">PortPilot</a>
       <nav id="links" aria-label="Main">
+        <a href="#thunderbolt">Thunderbolt</a>
         <a href="#lab">Sample lab</a>
         <a href="#guide">Features</a>
         <a href="#install">Installation</a>
@@ -61,12 +63,12 @@
       <div class="wrap hero">
         <div class="intro">
           <h1>See what’s<br>connected to<br>your Mac<span>.</span></h1>
-          <p>Trace your connections from USB dock to switch port. PortPilot shows what changed since everything last worked.</p>
+          <p>Compare <a href="#thunderbolt">Thunderbolt ports</a>, trace connections from dock to switch, and see what changed since everything last worked.</p>
           <div class="actions">
             <a class="primary" href="#install"><svg aria-hidden="true"><use href="#down"/></svg>Install for Mac</a>
             <a class="watch" href="media/portpilot.gif" data-title="Sample lab · A port move, a slower link and recovery"><svg aria-hidden="true"><use href="#play"/></svg>Watch demo</a>
           </div>
-          <div class="spec">macOS 13+ <span>·</span> Apple silicon <span>·</span> v1.4.0</div>
+          <div class="spec">macOS 13+ <span>·</span> Apple silicon <span>·</span> v1.5.0</div>
         </div>
         <div class="product">
           <img class="switch" src="site/switch.webp" width="1536" height="1024" fetchpriority="high" alt="A blue Ethernet cable plugged into a silver network switch.">
@@ -74,6 +76,52 @@
             <span class="target"></span>
             <span class="label"><span class="port-icon"><svg aria-hidden="true"><use href="#port"/></svg></span><span>Ethernet<span class="value">100 Mb/s</span></span><svg aria-hidden="true"><use href="#activity"/></svg></span>
           </a>
+        </div>
+      </div>
+    </section>
+
+    <section id="thunderbolt" class="wrap section" aria-labelledby="thunderbolt-title">
+      <div class="bolt-copy">
+        <div class="kicker"><svg aria-hidden="true"><use href="#bolt"/></svg> Thunderbolt · New in 1.5</div>
+        <h2 id="thunderbolt-title">Which port is fastest?</h2>
+        <p>Open <strong>Workspace → Thunderbolt</strong> to find the highest speed macOS reports for idle ports on your Mac. PortPilot lists active links separately so a slower accessory won’t skew the comparison.</p>
+        <details>
+          <summary>Match a port on your Mac</summary>
+          <ol>
+            <li>Choose <strong>Find a port</strong> to record the current connections.</li>
+            <li>Plug a Thunderbolt accessory into one free port and choose <strong>Check again</strong>. Eject mounted drives before moving them.</li>
+            <li>When one new connection appears, confirm the match and save a local label like “Rear center.”</li>
+          </ol>
+        </details>
+        <a class="more" href="#install">Install PortPilot for Mac <span aria-hidden="true">→</span></a>
+      </div>
+      <div class="bolt-example" role="group" aria-labelledby="bolt-demo-title">
+        <div class="bolt-head">
+          <strong id="bolt-demo-title">Simulated Mac</strong>
+          <label hidden><input id="bolt-labels" type="checkbox" checked> Show labels</label>
+        </div>
+        <p class="bolt-hint" hidden>Select a port to inspect its reading.</p>
+        <div class="bolt-ports">
+          <button type="button" aria-pressed="false" aria-controls="bolt-left" disabled>
+            <span class="socket" aria-hidden="true"><svg><use href="#bolt"/></svg></span>
+            <span class="bolt-place">Rear left</span><span class="bolt-bus" hidden>Port 1</span>
+            <strong>20 Gb/s</strong><span>Connected</span>
+          </button>
+          <button type="button" aria-pressed="true" aria-controls="bolt-center" disabled>
+            <span class="socket" aria-hidden="true"><svg><use href="#bolt"/></svg></span>
+            <span class="bolt-place">Rear center</span><span class="bolt-bus" hidden>Port 2</span>
+            <strong>Up to 40 Gb/s</strong><span>Idle</span>
+          </button>
+          <button type="button" aria-pressed="false" aria-controls="bolt-right" disabled>
+            <span class="socket" aria-hidden="true"><svg><use href="#bolt"/></svg></span>
+            <span class="bolt-place">Rear right</span><span class="bolt-bus" hidden>Port 3</span>
+            <strong>Unknown</strong><span>Idle</span>
+          </button>
+        </div>
+        <div class="bolt-result" aria-live="polite" aria-atomic="true">
+          <p id="bolt-left"><strong>Port 1 · Bus 1 · Display connected</strong>The display’s link runs at 20 Gb/s. The port itself may support a faster connection.</p>
+          <p id="bolt-center"><strong>Port 2 · Bus 0 · Highest reported limit</strong>macOS reports up to 40 Gb/s here. Port 3 could be just as fast or faster, but its limit is unknown.</p>
+          <p id="bolt-right"><strong>Port 3 · Bus 2 · Limit unknown</strong>macOS didn’t report a speed limit here. PortPilot leaves this idle port out of the comparison.</p>
         </div>
       </div>
     </section>
@@ -211,6 +259,7 @@
           <summary>Already installed or working from a checkout?</summary>
           <p>Open the installed app and select <strong>PortPilot → Settings → Open PortPilot at login</strong>. To upgrade an older installation, quit it, review the updated source and run <code>./scripts/setup --upgrade</code> in the project folder.</p>
           <p>To try the app without installing it, run <code>./scripts/setup</code> from a checkout. This temporary copy cannot register for login. The local build uses an ad hoc signature. There’s no notarized download for this version. Keep Gatekeeper enabled. <a href="https://github.com/jpcc0/PortPilot/blob/main/docs/build.md">Build and upgrade guide</a></p>
+          <p>To explore sample ports, run <code>./scripts/demo --thunderbolt</code> in the project folder.</p>
         </details>
       </div>
       <div class="installer">
@@ -226,7 +275,7 @@ cd PortPilot
           <label><input type="checkbox" id="login"> Open PortPilot at login</label>
           <span id="install-note" aria-live="polite"></span>
         </div>
-        <p>Next time, open PortPilot from Spotlight or run <code>open ~/Applications/PortPilot.app</code>.</p>
+        <p>Choose <a href="#thunderbolt">Thunderbolt</a> in the sidebar to compare ports. Next time, open PortPilot from Spotlight or run <code>open ~/Applications/PortPilot.app</code>.</p>
       </div>
     </section>
 
@@ -276,6 +325,7 @@ cd PortPilot
                   <tr><td>Connection</td><td>App</td><td><kbd>⌥⌘6</kbd></td></tr>
                   <tr><td>Changes</td><td>App</td><td><kbd>⌥⌘7</kbd></td></tr>
                   <tr><td>Inventory</td><td>App</td><td><kbd>⌥⌘8</kbd></td></tr>
+                  <tr><td>Thunderbolt</td><td>App</td><td><kbd>⌥⌘9</kbd></td></tr>
                   <tr><td>Save setup</td><td>Connection</td><td><kbd>⌘S</kbd></td></tr>
                   <tr><td>Refresh now or Check again during review</td><td>Connection</td><td><kbd>⌘R</kbd></td></tr>
                   <tr><td>Refresh inventory</td><td>Devices</td><td><kbd>⌘R</kbd></td></tr>
@@ -298,6 +348,11 @@ cd PortPilot
           </section>
           <section id="faq">
             <h2>Privacy &amp; FAQ</h2>
+            <details>
+              <summary>Does the fastest Thunderbolt reading guarantee faster transfers?</summary>
+              <p>Transfer speed also depends on the cable, dock, device and workload. <a href="#thunderbolt">Thunderbolt</a> compares the limits macOS reports for free ports on your Mac, showing ties and leaving missing speeds unknown. It can’t rank sockets on a downstream dock or benchmark your drive.</p>
+              <p>Open Thunderbolt or choose <strong>Check again</strong> to refresh the report. For some Macs, PortPilot can explain which types of ports are on the front and back. You decide where a specific port is and name it yourself.</p>
+            </details>
             <details>
               <summary>What stays on this Mac?</summary>
               <p>History, addresses, names, notes and saved reports live in plaintext in <code>~/Library/Application Support/PortPilot/</code>. Keychain holds the local matching key and optional credentials. You can manage retention and delete history in Settings. Saved references stay until you delete them.</p>
