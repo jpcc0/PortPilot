@@ -131,8 +131,7 @@ struct TraceReport {
             return .unavailable(.shared)
         }
         guard row.conflicts.isEmpty else { return .unavailable(.identity) }
-        return .reported(.init(socket: socket, switchKey: key, link: link,
-                               canLocate: localSwitch && unit.role.lowercased() == "switch"))
+        return .reported(.init(socket: socket, switchKey: key, link: link, canLocate: localSwitch))
     }
 }
 

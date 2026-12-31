@@ -180,6 +180,14 @@ private func testTraceMaps() {
     }
     let vm = trace(map, "vm1")
     precondition(vm.steps.map(\.observation.station.id) == ["vm1", "proxmox", "core"])
+    for role in ["managed switch", "unmanaged switch"] {
+        var labeled = map
+        let core = labeled.nodes.firstIndex { $0.id == "core" }!
+        labeled.nodes[core].role = role
+        let client = trace(labeled, "proxmox")
+        precondition(client.port?.canLocate == true && client.port?.socket == vm.port?.socket,
+                     "Inventory must offer Locate for a reported client on a \(role)")
+    }
     let physical = vm.target(for: vm.steps.last!)!
     precondition(!physical.logical && physical.focus == "proxmox")
     let board = AtlasGraph(link: link, records: [], map: physical.reading.map, logical: physical.logical)

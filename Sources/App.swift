@@ -159,7 +159,9 @@ final class PilotDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCe
         if !capture {
             observers.append(NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
                 self?.model.showingWindow = false
-                self?.model.network.setBrowsing(false)
+                // Only stop an active Bonjour browser. The sample has no browser,
+                // and its simulated services must survive a menu-bar reopen.
+                if let network = self?.model.network, network.browsing { network.setBrowsing(false) }
             })
         }
     }

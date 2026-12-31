@@ -50,7 +50,14 @@ func testWorkflow() throws {
     precondition(decoded.records.allSatisfy { $0.device.ports.isEmpty && $0.device.token.isEmpty })
     precondition(decoded.record(original)?.connected == true)
     precondition(decoded.revisions.count == 2 && decoded.approved(original))
+    model.showCount = false
+    model.showInternal = true
+    model.notify = true
+    model.retention = 7
+    model.draft = "Previous session"
     model.sample()
+    precondition(model.showCount && !model.showInternal && !model.notify && model.retention == 90)
+    precondition(model.draft.isEmpty)
     precondition(model.step == 0 && model.journal.labels == sampleLabels && model.journal.revisions.isEmpty)
     print("PASS workflow, search, A/B replug, travel summary, isolation and disk round trip")
 }
@@ -278,8 +285,11 @@ private func verifyNavigation() throws {
     workspace.performActionForItem(at: workspace.index(of: thunderbolt))
     precondition(app.room == .thunderbolt)
     app.go(.connection)
+    let services = app.network.current?.services
+    precondition(services?.isEmpty == false)
     window.close()
     precondition(!window.isVisible && !app.showingWindow)
+    precondition(app.network.current?.services == services && app.network.servicesFresh)
     precondition(menu.performKeyEquivalent(with: key("9", 25, [.command, .option])))
     Media.settle()
     precondition(window.isVisible && app.showingWindow && app.room == .thunderbolt)

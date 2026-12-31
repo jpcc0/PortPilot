@@ -157,8 +157,9 @@ extension Pilot {
     }
 
     func nameThunderboltPort(_ port: ThunderboltPort, _ value: String) {
-        guard thunderbolt.canEdit(port) else { return }
+        guard thunderbolt.canEdit(port), let report = thunderbolt.report else { return }
         let label = clean(value, limit: 40)
+        guard !report.nameInUse(label, except: port, labels: journal.labels) else { return }
         journal.labels[port.id] = label.isEmpty ? nil : label
         thunderbolt.endIdentification()
         if !demo { save() }

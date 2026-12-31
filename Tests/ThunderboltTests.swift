@@ -115,6 +115,17 @@ func testThunderbolt() throws {
     precondition(sample.ports.map(\.speed) == ["20 Gb/s link", "Up to 40 Gb/s", "Limit unknown"])
     let answer = sample.recommendation(labels: pilot.journal.labels)
     precondition(answer.title == "Rear center · up to 40 Gb/s" && answer.detail.contains("Rear right has no reported limit"))
+    let center = sample.ports[1]
+    for conflict in ["port 3", "Port 3 · Bus 2", "REAR RIGHT"] {
+        var legacy = pilot.journal.labels
+        precondition(sample.nameInUse(conflict, except: center, labels: legacy))
+        pilot.nameThunderboltPort(center, conflict)
+        precondition(pilot.journal.labels == legacy)
+        legacy[center.id] = conflict
+        precondition(sample.displayLabel(for: center, labels: legacy) == nil)
+        precondition(sample.recommendation(labels: legacy).title == "Port 2 · up to 40 Gb/s",
+                     "The fastest port must not be identified by another socket's name")
+    }
     session.sampleTie(true)
     precondition(session.report?.recommendation(labels: pilot.journal.labels).title == "Rear center or Rear right · up to 40 Gb/s")
     session.sampleTie(false)

@@ -208,7 +208,7 @@ struct ThunderboltRoom: View {
     }
 
     private func row(_ port: ThunderboltPort, best: Bool) -> some View {
-        let label = app.journal.labels[port.id]
+        let label = session.report?.displayLabel(for: port, labels: app.journal.labels)
         let marker = best ? "Highest reported" : session.match == port ? "New connection" : nil
         let ceiling = port.state == .connected ? port.limit.map { "Up to \($0) Gb/s" } : nil
         let description = [label, port.address, port.status, port.accessory, port.speed, marker, ceiling]
@@ -238,7 +238,7 @@ struct ThunderboltRoom: View {
             }.fixedSize().frame(minWidth: 120, alignment: .trailing)
             if session.step == .overview {
                 Button { editing = port } label: { Image(systemName: "pencil") }
-                    .help(port.bus == nil ? "Missing bus ID" : label == nil ? "Name this port" : "Edit or remove label")
+                    .help(port.bus == nil ? "Missing bus ID" : app.journal.labels[port.id] == nil ? "Name this port" : "Edit or remove label")
                     .disabled(!session.canEdit(port))
                     .buttonStyle(.bordered)
                     .keyboardShortcut(listFocused && selection == port.id ? KeyboardShortcut(.return, modifiers: []) : nil)
@@ -275,9 +275,7 @@ private struct ThunderboltLabelEditor: View {
 
     private var value: String { clean(draft, limit: 40) }
     private var duplicate: Bool {
-        session.report?.ports.contains {
-            $0.id != port.id && (app.journal.labels[$0.id] ?? $0.title).localizedCaseInsensitiveCompare(value) == .orderedSame
-        } == true
+        session.report?.nameInUse(value, except: port, labels: app.journal.labels) == true
     }
     private var canSave: Bool { !value.isEmpty && !duplicate && session.canEdit(port) }
 

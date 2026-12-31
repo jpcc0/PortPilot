@@ -353,6 +353,15 @@ final class Pilot: ObservableObject {
     }
     private func reset() {
         stop()
+        // A sample entered from a live window must match a fresh sample
+        // launch. A persistent live session reloads its own defaults in live().
+        showCount = true
+        showInternal = false
+        notify = false
+        retention = 90
+        draft = ""
+        dialog = nil
+        securitySection = nil
         highlightedDevice = nil
         labID = nil
         officeID = nil

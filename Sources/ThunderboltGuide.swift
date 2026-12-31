@@ -1,8 +1,26 @@
 import Darwin
+import Foundation
 
 extension ThunderboltReport {
+    func nameInUse(_ value: String, except port: ThunderboltPort, labels: [String: String]) -> Bool {
+        guard !value.isEmpty else { return false }
+        return ports.contains { other in
+            guard other.id != port.id else { return false }
+            // Keep another socket's system name reserved even when it's labeled.
+            return other.title.localizedCaseInsensitiveCompare(value) == .orderedSame ||
+                other.address.localizedCaseInsensitiveCompare(value) == .orderedSame ||
+                labels[other.id]?.localizedCaseInsensitiveCompare(value) == .orderedSame
+        }
+    }
+
+    func displayLabel(for port: ThunderboltPort, labels: [String: String]) -> String? {
+        // Earlier labels and partial reports can leave duplicate names behind.
+        guard let label = labels[port.id], !nameInUse(label, except: port, labels: labels) else { return nil }
+        return label
+    }
+
     private func name(_ port: ThunderboltPort, labels: [String: String]) -> String {
-        if let label = labels[port.id] { return label }
+        if let label = displayLabel(for: port, labels: labels) { return label }
         // Receptacle numbers can repeat across controllers.
         return ports.contains { $0.number == port.number && $0.id != port.id } ? port.address : port.title
     }
