@@ -10,8 +10,11 @@ struct DirectoryRoom: View {
     @State private var history = false
     @State private var revision = 0
     @State private var building = true
-    @State private var loaded: UUID?
+    @State private var loaded: RevisionToken?
+    @State private var preview: PortTrace.Target?
+    @State private var listRevision = 0
     @FocusState private var listFocus: Bool
+    @FocusState private var searchFocus: Bool
 
     init(app: Pilot, network: NetworkReview) {
         self.app = app
@@ -22,15 +25,18 @@ struct DirectoryRoom: View {
     private var context: ReviewContext { app.book.context ?? ReviewContext(sessionID: network.sessionID) }
     private struct RevisionToken: Equatable {
         var session: UUID
+        var environment: UUID?
         var readings: [UUID]
+        var associations: [UUID]
         var revision: Int
-        var expiryCount: Int
+        var fresh: [UUID]
     }
     private var token: RevisionToken {
         let values = context.sources.filter { $0.environmentID == network.environmentID }
         let now = network.clock
-        return RevisionToken(session: network.sessionID, readings: values.map(\.id), revision: revision,
-                             expiryCount: values.filter { now.timeIntervalSince($0.date) > 900 }.count)
+        return RevisionToken(session: network.sessionID, environment: network.environmentID,
+                             readings: values.map(\.id), associations: context.associations.map(\.id), revision: revision,
+                             fresh: values.filter { (-60...900).contains(now.timeIntervalSince($0.date)) }.map(\.id))
     }
     private var hardware: [Record] {
         guard app.problem == nil, !app.loading, source == "*" || source == "local" else { return [] }
@@ -47,7 +53,7 @@ struct DirectoryRoom: View {
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
     private var records: [DirectoryEntry] {
-        guard loaded == network.sessionID else { return [] }
+        guard loaded?.session == network.sessionID, loaded?.environment == network.environmentID else { return [] }
         return index.entries.filter {
             (source == "*" || source == $0.source) && (history || $0.current)
                 && (query.isEmpty || $0.filter.localizedCaseInsensitiveContains(query))
@@ -55,6 +61,7 @@ struct DirectoryRoom: View {
     }
 
     var body: some View {
+        let request = token
         let items = records
         let usb = hardware
         let visible = items.map(\.id) + usb.map { DirectoryIndex.hardwareKey($0.id) }
@@ -62,7 +69,9 @@ struct DirectoryRoom: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 TextField("Name, address, port or room", text: $query)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.roundedBorder).focused($searchFocus)
+                    .accessibilityLabel("Search inventory")
+                    .background(Button("") { searchFocus = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true))
                     .onSubmit { selected = first; listFocus = true }
                 sourcePicker
                 Toggle("History", isOn: $history).toggleStyle(.checkbox)
@@ -72,7 +81,7 @@ struct DirectoryRoom: View {
                 }
             }.padding(.horizontal, 16).padding(.vertical, 12)
             Divider()
-            if building && loaded != network.sessionID {
+            if building && loaded?.session != network.sessionID {
                 ProgressView("Organizing reports…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if first == nil {
                 empty
@@ -101,7 +110,11 @@ struct DirectoryRoom: View {
                         }.listStyle(.inset).focused($listFocus)
                             .accessibilityLabel("Inventory")
                             .onChange(of: selected) { value in
-                                if let value { proxy.scrollTo(value) }
+                                if let value {
+                                    DispatchQueue.main.async {
+                                        if selected == value { proxy.scrollTo(value) }
+                                    }
+                                }
                             }
                             .onAppear {
                                 // The bridge installs NSTableView rows after the
@@ -110,23 +123,36 @@ struct DirectoryRoom: View {
                                     DispatchQueue.main.async { proxy.scrollTo(selected, anchor: .center) }
                                 }
                             }
-                    }.frame(minWidth: 178, idealWidth: 215, maxWidth: 255)
-                    detail(items: items, usb: usb).frame(minWidth: 316, maxWidth: .infinity, maxHeight: .infinity)
+                    }.id(listRevision).frame(minWidth: 178, idealWidth: 215, maxWidth: 255)
+                    detail(items: items, usb: usb, ready: loaded == request)
+                        .frame(minWidth: 316, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
         .background(panel)
         .ignoresSafeArea()
-        .task(id: token) { await rebuild() }
+        .disabled(preview != nil)
+        .accessibilityHidden(preview != nil)
+        .overlay {
+            if let preview, loaded == request {
+                TraceMap(app: app, network: network, target: preview) { self.preview = nil }
+            }
+        }
+        .onChange(of: request) { _ in preview = nil }
+        .onChange(of: selected) { _ in preview = nil }
+        .task(id: request) { await rebuild(request) }
         .onChange(of: visible) { ids in
-            guard loaded == network.sessionID, !building else { return }
+            guard loaded?.session == network.sessionID, !building else { return }
             if !ids.contains(selected ?? "") {
                 let current = records.map(\.id) + hardware.map { DirectoryIndex.hardwareKey($0.id) }
                 if !current.contains(selected ?? "") { selected = current.first }
             }
         }
         .onChange(of: app.highlightedDevice) { id in
-            if let id, index[id] != nil { follow(id) }
+            if let id, index[id] != nil {
+                follow(id)
+                app.highlightedDevice = nil
+            }
         }
         .onChange(of: network.sessionID) { _ in
             selected = nil; source = "*"; history = false; query = ""
@@ -134,16 +160,15 @@ struct DirectoryRoom: View {
         .onDisappear { app.highlightedDevice = nil }
     }
 
-    @MainActor private func rebuild() async {
-        let session = network.sessionID
+    @MainActor private func rebuild(_ request: RevisionToken) async {
         let state = context
         let now = network.clock
         building = true
         let task = Task.detached(priority: .userInitiated) { DirectoryIndex(context: state, now: now) }
         let next = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
-        guard !Task.isCancelled, session == network.sessionID else { return }
+        guard !Task.isCancelled, request == token else { return }
         index = next
-        loaded = session
+        loaded = request
         building = false
         if let key = app.highlightedDevice, next[key] != nil {
             follow(key)
@@ -168,9 +193,9 @@ struct DirectoryRoom: View {
         }.labelsHidden().frame(width: 145).accessibilityLabel("Filter by source")
     }
 
-    @ViewBuilder private func detail(items: [DirectoryEntry], usb: [Record]) -> some View {
+    @ViewBuilder private func detail(items: [DirectoryEntry], usb: [Record], ready: Bool) -> some View {
         if let entry = items.first(where: { $0.id == selected }) {
-            DirectoryDetail(app: app, network: network, index: index, entry: entry,
+            DirectoryDetail(app: app, network: network, index: index, entry: entry, ready: ready, preview: $preview,
                             follow: follow, changed: { revision += 1 }).id(entry.id)
         } else if let row = usb.first(where: { DirectoryIndex.hardwareKey($0.id) == selected }) {
             ScrollView {
@@ -194,6 +219,9 @@ struct DirectoryRoom: View {
     }
 
     private func follow(_ id: String) {
+        // A deep link can select a row outside the old filter. Rebind the
+        // native list to the new result set before revealing that selection.
+        if !query.isEmpty || source != "*" || (!history && index[id]?.current == false) { listRevision += 1 }
         if index[id]?.current == false { history = true }
         source = "*"
         query = ""

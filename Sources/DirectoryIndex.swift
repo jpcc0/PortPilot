@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 
 struct DirectoryPeer: Identifiable {
-    let id: String
+    let id: Int // Offset in this observation's map.links
     let device: String?
     let summary: String
     let evidence: String
@@ -44,6 +44,7 @@ struct DirectoryEntry: Identifiable {
     let notes: DeviceNotes
     let source: String
     let filter: String
+    let attachment: TraceAttachment
 
     var station: PortMap.Station { selected.station }
     var reading: SourceReading { selected.reading }
@@ -78,11 +79,17 @@ struct DirectoryEntry: Identifiable {
     }
 
     var sourceName: String { reading.map.provider ?? "Imported report" }
+
+    var socket: PortMap.Socket? {
+        guard case .reported(let port) = attachment, port.canLocate else { return nil }
+        return port.socket
+    }
 }
 
 struct DirectoryIndex {
     let entries: [DirectoryEntry]
     private let byID: [String: DirectoryEntry]
+    let confirmed: [String: [ConfirmedAssociation]]
 
     // Keep a local record key separate from user-visible titles and potentially
     // colliding registry IDs. A legacy import can only refer to its own reading.
@@ -120,23 +127,45 @@ struct DirectoryIndex {
                 groups[id, default: []].append(value)
             }
         }
+        var reports = [UUID: TraceReport]()
+        // Keep all reports tied at the newest observation time for conflict
+        // checks. Only the selected source reading can supply current rows.
+        for reading in context.sources where reading.sessionID == context.sessionID {
+            if Task.isCancelled { break }
+            guard let source = sources[reading.id], reading.date == latest[source]?.date,
+                  (-60...900).contains(now.timeIntervalSince(reading.date)), reading.map.date == reading.date else { continue }
+            reports[reading.id] = TraceReport(reading.map)
+        }
+        var associations = [String: [ConfirmedAssociation]]()
+        for link in context.associations {
+            for key in [link.first, link.second] where groups[key] != nil {
+                associations[key, default: []].append(link)
+            }
+        }
+        confirmed = associations
         var records = [DirectoryEntry]()
         for (id, rows) in groups {
             if Task.isCancelled { break }
             let sorted = rows.sorted { $0.date < $1.date }
             guard let last = sorted.last, let source = sources[last.id] else { continue }
-            let recent = rows.last { row in
-                let age = now.timeIntervalSince(row.date)
-                return latest[source]?.id == row.id && (-60...900).contains(age)
-            }
+            let recent = rows.last { latest[source]?.id == $0.id && reports[$0.id] != nil }
             let selected = recent ?? last
             let notes = context.metadata[id] ?? DeviceNotes()
             let station = selected.station
             let fields = [station.name, station.role, station.ip, station.area, station.vendor, station.model,
                           station.vlan, station.firmware, selected.reading.map.provider, notes.alias, notes.room, notes.owner]
             let terms = fields.compactMap { $0 } + (station.services ?? []) + selected.peers.map(\.summary)
+            let attachment: TraceAttachment
+            if let recent, let report = reports[recent.id] {
+                attachment = report.attachment(for: recent, history: rows, reports: reports)
+            } else if let newest = latest[source], newest.id != selected.id {
+                attachment = .unavailable(.missingRecord)
+            } else {
+                attachment = .unavailable(.historical)
+            }
             records.append(DirectoryEntry(id: id, observations: sorted, selected: selected, current: recent != nil,
-                                          notes: notes, source: source, filter: terms.joined(separator: " ")))
+                                          notes: notes, source: source, filter: terms.joined(separator: " "),
+                                          attachment: attachment))
         }
         entries = records.sorted {
             if $0.current != $1.current { return $0.current }
@@ -169,7 +198,7 @@ struct DirectoryIndex {
                 let details = [via, link.port(id), link.speed, link.vlan.map { "VLAN " + $0 },
                                link.trunk == true ? "Trunk" : nil, link.aggregate == true ? "Aggregate" : nil]
                 let evidence = link.evidence == "lldp" ? "LLDP" : link.evidence.capitalized
-                let peer = DirectoryPeer(id: String(offset), device: ids[next],
+                let peer = DirectoryPeer(id: offset, device: ids[next],
                                          summary: details.compactMap { $0 }.joined(separator: " · "), evidence: evidence)
                 peers[id, default: []].append(peer)
             }
@@ -218,18 +247,6 @@ struct DirectoryIndex {
 
     static func unlink(_ lhs: String, _ rhs: String, in context: inout ReviewContext) {
         context.associations.removeAll { ($0.first == lhs && $0.second == rhs) || ($0.first == rhs && $0.second == lhs) }
-    }
-}
-
-extension DirectoryEntry {
-    var socket: PortMap.Socket? {
-        let map = reading.map
-        guard current, !ambiguous, selected.conflicts.isEmpty, map.reportedSwitch != nil,
-              map.links(at: station.id).filter(\.reported).count == 1 else { return nil }
-        let choices = map.assignments(from: map).filter { $0.client.device == station.id && $0.kind == .unchanged }
-        guard choices.count == 1, let socket = choices[0].new,
-              map.node(socket.device)?.role.lowercased() == "switch" else { return nil }
-        return socket
     }
 }
 
