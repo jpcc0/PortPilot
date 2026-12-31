@@ -39,6 +39,8 @@ Under **Switch port unknown**, expand **Switch sources** or choose **Find my por
 
 Bonjour can trigger a Local Network prompt. If denied, local configuration remains available. Check macOS privacy settings and start browsing again. **Stop browsing**, leaving the Network workspace, closing the window or changing interfaces ends the browse. An incomplete, unresolved or empty browse cannot establish disappearance. A missing advertisement can reflect filtering or sleep. **Close network sources** clears open reports and stops browsing. It leaves retained evidence intact.
 
+If a reported connection conflicts with an offline device or port, the attachment stays unverified. Select a port to inspect that exact socket. With multiple claimants, the socket can have its own reported settings, but there’s no single client address to show. Request fresh evidence from the source before confirming a fix.
+
 The [topology guide](topology.md) explains the difference between a local observation, reported association, logical relationship, manual label and inference.
 
 ## Compare and verify
